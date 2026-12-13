@@ -44,7 +44,7 @@ function indexPayload(origin) {
     endpoints: [
       { path: "/api/notices", description: "멤버 카페 공지 통합 (member, limit, keyword, type)" },
       { path: "/api/notices/important", description: "중요 공지 (같은 파라미터)" },
-      { path: "/api/status", alias: "/api/live-status", description: "오늘 방송 상태 (LIVE·OFF_AIR_NOTICE·STANDBY)" },
+      { path: "/api/status", alias: "/api/live-status", description: "오늘 방송 상태 (LIVE·ENDED_TODAY·DAY_OFF·OFF_AIR_NOTICE·STANDBY)" },
       { path: "/api/songs", alias: "/api/music/recent", description: "곡 목록 (member, type, limit)" },
       { path: "/api/members", description: "멤버 ID 목록" },
     ],

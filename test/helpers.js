@@ -35,3 +35,31 @@ export function livePayload(overrides = {}) {
     },
   };
 }
+
+/** 다시보기 목록 API 응답. */
+export function videoPayload(list = []) {
+  return { code: 200, content: { page: 0, size: list.length, data: list } };
+}
+
+/** 다시보기 한 건. publishDate 는 KST 표기 문자열입니다. */
+export function replay(overrides = {}) {
+  const publishDate = overrides.publishDate || "2026-12-13 20:00:00";
+  const duration = overrides.duration === undefined ? 3600 : overrides.duration;
+  const publishDateAt =
+    overrides.publishDateAt === undefined
+      ? Date.parse(`${publishDate.replace(" ", "T")}+09:00`)
+      : overrides.publishDateAt;
+  return {
+    videoNo: 111,
+    videoId: "ABCDEF",
+    videoTitle: "명조 공방 같이 보기 !",
+    videoType: "REPLAY",
+    publishDate,
+    publishDateAt,
+    duration,
+    thumbnailImageUrl: "https://example.com/vod.jpg",
+    readCount: 541,
+    videoCategoryValue: "talk",
+    ...overrides,
+  };
+}

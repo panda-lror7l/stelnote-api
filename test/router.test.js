@@ -5,14 +5,20 @@ import worker from "../src/index.js";
 import { article, cafePayload, stubResponse } from "./helpers.js";
 
 const ORIGIN = "https://stelnote-api.stelnote.workers.dev";
+const nowMs = Date.parse("2026-12-13T22:00:00+09:00");
 const today = Date.parse("2026-12-13T10:00:00+09:00");
 
 function installFetch() {
   const original = globalThis.fetch;
+  const originalNow = Date.now;
+  Date.now = () => nowMs;
   globalThis.fetch = async (url) => {
     const text = String(url);
     if (text.includes("live-detail")) {
       return stubResponse({ code: 200, content: { status: "CLOSE" } });
+    }
+    if (text.includes("/videos?")) {
+      return stubResponse({ code: 200, content: { data: [] } });
     }
     if (text.includes("ArticleListV2dot1")) {
       const menu = Number(new URL(text).searchParams.get("search.menuid")) || 0;
@@ -31,6 +37,7 @@ function installFetch() {
   };
   return () => {
     globalThis.fetch = original;
+    Date.now = originalNow;
   };
 }
 
@@ -128,9 +135,12 @@ test("방송 상태는 15명을 세어 돌려준다", async () => {
     const data = await response.json();
     assert.equal(data.ok, true);
     assert.equal(data.summary.total, 15);
-    assert.equal(data.summary.offAirNotice, 14);
+    assert.equal(data.summary.dayOff, 14);
+    assert.equal(data.summary.offAirNotice, 0);
+    assert.equal(data.summary.endedToday, 0);
     assert.equal(data.summary.standby, 1);
     assert.equal(data.summary.live, 0);
+    assert.equal(data.day, "2026-12-13");
     assert.equal(data.members.length, 15);
   } finally {
     restore();

@@ -246,18 +246,22 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&li
     <div class="endpoint">
       <h3>오늘 방송 상태</h3>
       <div class="path"><span class="method">GET</span><code>/api/status</code><span class="alias">= /api/live-status</span></div>
-      <p class="desc">치지직 생방송 여부와 오늘자 카페 공지를 함께 봅니다. 생방송 정보는 45초 캐시라서 여러 번 불러도 원본 호출이 늘지 않습니다.</p>
+      <p class="desc">치지직 생방송 여부와 오늘자 카페 공지, 오늘 방송 기록을 함께 봅니다. 방송일은 06:00 KST 에 시작해 다음날 05:59 에 끝나며, 생방송·다시보기 조회는 45초 캐시라서 여러 번 불러도 원본 호출이 늘지 않습니다.</p>
       <table>
         <tr><th>status</th><th>뜻</th></tr>
         <tr><td><code>LIVE</code></td><td>지금 방송 중. <code>live</code>에 방제·카테고리·시청자 수</td></tr>
-        <tr><td><code>OFF_AIR_NOTICE</code></td><td>오늘 휴방·시간변경 같은 일정 공지가 있음</td></tr>
-        <tr><td><code>STANDBY</code></td><td>방송 전이거나 공지가 아직 없음</td></tr>
+        <tr><td><code>ENDED_TODAY</code></td><td>지금은 꺼져 있지만 오늘 방송을 켠 기록이 있음. <code>ended</code>에 방제·시작·종료·길이</td></tr>
+        <tr><td><code>DAY_OFF</code></td><td>오늘 휴방·결방 공지가 있음. <code>notice</code>와 <code>noticeTag</code></td></tr>
+        <tr><td><code>OFF_AIR_NOTICE</code></td><td>휴방이 아닌 지각·시간변경 같은 일정 공지가 있음</td></tr>
+        <tr><td><code>STANDBY</code></td><td>오늘 방송 기록도, 일정 공지도 아직 없음</td></tr>
       </table>
+      <p class="desc">응답의 <code>day</code>가 지금 방송일이고, <code>summary</code>는 <code>live</code>·<code>endedToday</code>·<code>dayOff</code>·<code>offAirNotice</code>·<code>standby</code> 를 셉니다.</p>
       <pre class="small"><span class="c">// GET /api/status</span>
 {
   <span class="k">"ok"</span>: <span class="n">true</span>,
   <span class="k">"checkedAt"</span>: <span class="s">"2026-12-13T13:05:00.000Z"</span>,
-  <span class="k">"summary"</span>: { <span class="k">"total"</span>: <span class="n">15</span>, <span class="k">"live"</span>: <span class="n">11</span>, <span class="k">"offAirNotice"</span>: <span class="n">1</span>, <span class="k">"standby"</span>: <span class="n">3</span> },
+  <span class="k">"day"</span>: <span class="s">"2026-12-13"</span>,
+  <span class="k">"summary"</span>: { <span class="k">"total"</span>: <span class="n">15</span>, <span class="k">"live"</span>: <span class="n">11</span>, <span class="k">"endedToday"</span>: <span class="n">2</span>, <span class="k">"dayOff"</span>: <span class="n">1</span>, <span class="k">"offAirNotice"</span>: <span class="n">0</span>, <span class="k">"standby"</span>: <span class="n">1</span> },
   <span class="k">"members"</span>: [
     {
       <span class="k">"memberId"</span>: <span class="s">"tabi"</span>,

@@ -41,11 +41,15 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?member=tabi&limit
 curl -s https://stelnote-api.stelnote.workers.dev/api/status
 ```
 
-`members[].status` 는 다음 셋 중 하나입니다.
+`members[].status` 는 다음 다섯 중 하나입니다.
 
 - `LIVE` — 치지직 생방송 중. `live` 에 방제, 카테고리, 시청자 수, 시작 시각
-- `OFF_AIR_NOTICE` — 오늘 휴방·시간변경 같은 일정 공지가 있음
-- `STANDBY` — 방송 전이거나 아직 공지가 없음
+- `ENDED_TODAY` — 지금은 꺼져 있지만 오늘 방송을 켠 기록이 있음. `ended` 에 방제, 시작·종료 시각, 길이, 다시보기 주소
+- `DAY_OFF` — 오늘 휴방·결방 공지가 올라옴. `notice` 와 `noticeTag`
+- `OFF_AIR_NOTICE` — 휴방이 아닌 지각·시간변경 같은 일정 공지가 있음
+- `STANDBY` — 오늘 방송 기록도, 일정 공지도 아직 없음
+
+하루는 06:00 KST 에 시작해 다음날 05:59 에 끝나므로 새벽에 끝난 방송도 그 방송일의 방종으로 들어갑니다. 응답의 `day` 가 지금 방송일이고, `summary` 는 `live`·`endedToday`·`dayOff`·`offAirNotice`·`standby` 를 셉니다.
 
 ### 곡
 
