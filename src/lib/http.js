@@ -53,6 +53,16 @@ export async function edgeCache(request, ctx, ttl, producer) {
   return response;
 }
 
+// 캐시를 거치지 않고 바로 받습니다. 한 Worker 실행에서 부르는 횟수가 많은 경로는
+// 캐시 조회·저장도 서브리퀘스트로 잡혀 한도를 넘기 쉬워서 이쪽을 씁니다.
+export async function fetchJson(fetchImpl, url, init) {
+  const response = await fetchImpl(url, init);
+  if (!response.ok) {
+    throw new Error(`upstream ${response.status} ${url}`);
+  }
+  return await response.json();
+}
+
 // 외부 API 응답을 짧게 보관해 원본 서비스 호출 수를 줄입니다.
 export async function cachedJson(key, ttl, fetchImpl, url, init) {
   const store = edgeStore();

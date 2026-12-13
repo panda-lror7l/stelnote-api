@@ -1,6 +1,6 @@
 // 네이버 카페 멤버 게시판에서 최근 글을 모아 공지 형태로 정리합니다.
 import { MEMBERS, findMember } from "../data/members.js";
-import { USER_AGENT, cachedJson } from "./http.js";
+import { USER_AGENT, cachedJson, fetchJson } from "./http.js";
 
 export const CAFE = {
   clubId: "29424353",
@@ -71,7 +71,7 @@ function toNotice(article, member) {
   };
 }
 
-export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember = 20 } = {}) {
+export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember = 20, useCache = true } = {}) {
   if (!member || !member.cafeMenuId) return [];
   const query = new URLSearchParams({
     "search.clubid": CAFE.clubId,
@@ -81,13 +81,15 @@ export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember 
     "search.perPage": String(perMember),
   });
   const url = `${CAFE.listApi}?${query}`;
-  const data = await cachedJson(`cafe/${member.cafeMenuId}/${perMember}`, 120, fetchImpl, url, {
-    headers: {
-      accept: "application/json",
-      "accept-language": "ko-KR,ko;q=0.9",
-      "user-agent": USER_AGENT,
-    },
-  });
+  const headers = {
+    accept: "application/json",
+    "accept-language": "ko-KR,ko;q=0.9",
+    "user-agent": USER_AGENT,
+  };
+  // useCache=false 면 캐시 조회·저장 없이 바로 부릅니다(서브리퀘스트 한도 절약).
+  const data = useCache
+    ? await cachedJson(`cafe/${member.cafeMenuId}/${perMember}`, 120, fetchImpl, url, { headers })
+    : await fetchJson(fetchImpl, url, { headers });
   const list = data?.message?.result?.articleList;
   if (!Array.isArray(list)) return [];
   return list
@@ -98,7 +100,7 @@ export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember 
     }));
 }
 
-export async function collectNotices({ members = MEMBERS, fetchImpl = fetch, perMember = 20 } = {}) {
+export async function collectNotices({ members = MEMBERS, fetchImpl = fetch, perMember = 20, useCache = true } = {}) {
   const targets = members.filter((member) => member.cafeMenuId);
   const notices = [];
   const failed = [];
@@ -108,7 +110,7 @@ export async function collectNotices({ members = MEMBERS, fetchImpl = fetch, per
     const results = await Promise.all(
       chunk.map(async (member) => {
         try {
-          return await fetchMemberNotices(member, { fetchImpl, perMember });
+          return await fetchMemberNotices(member, { fetchImpl, perMember, useCache });
         } catch {
           failed.push(member.id);
           return [];

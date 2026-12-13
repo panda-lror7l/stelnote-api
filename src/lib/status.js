@@ -1,7 +1,7 @@
 // 치지직 생방송 상태와 오늘자 카페 공지를 합쳐 멤버별 상태를 판별합니다.
 import { MEMBERS } from "../data/members.js";
 import { collectNotices, isUrgent } from "./notices.js";
-import { USER_AGENT, cachedJson } from "./http.js";
+import { USER_AGENT, cachedJson, fetchJson } from "./http.js";
 
 export const CHZZK_API = "https://api.chzzk.naver.com/service/v3/channels";
 export const CHZZK_VIDEOS_API = "https://api.chzzk.naver.com/service/v1/channels";
@@ -94,7 +94,7 @@ async function mapLimit(items, limit, task) {
 async function probeLive(member, { fetchImpl = fetch } = {}) {
   const url = `${CHZZK_API}/${member.chzzkId}/live-detail`;
   try {
-    const data = await cachedJson(`chzzk/${member.chzzkId}`, 45, fetchImpl, url, {
+    const data = await fetchJson(fetchImpl, url, {
       headers: { accept: "application/json", "user-agent": USER_AGENT },
     });
     if (!data) return { content: null, error: "body:empty" };
@@ -108,7 +108,7 @@ async function probeLive(member, { fetchImpl = fetch } = {}) {
 async function probeVideos(member, { fetchImpl = fetch } = {}) {
   const url = `${CHZZK_VIDEOS_API}/${member.chzzkId}/videos?size=5&sortType=LATEST`;
   try {
-    const data = await cachedJson(`chzzk-videos/${member.chzzkId}`, 45, fetchImpl, url, {
+    const data = await fetchJson(fetchImpl, url, {
       headers: { accept: "application/json", "user-agent": USER_AGENT },
     });
     if (!data) return { videos: [], error: "body:empty" };
@@ -229,7 +229,8 @@ export async function buildStatus({
   dayStartHour = DAY_START_HOUR,
   concurrency = 4,
 } = {}) {
-  const noticeResult = await collectNotices({ members, fetchImpl, perMember: 10 });
+  // 한 Worker 실행의 서브리퀘스트 한도(무료 50)를 지키려고 캐시 조회·저장 없이 바로 부릅니다.
+  const noticeResult = await collectNotices({ members, fetchImpl, perMember: 10, useCache: false });
 
   // 생방송을 먼저 보고, 꺼져 있는 멤버만 다시보기를 확인합니다.
   const liveProbes = await mapLimit(members, concurrency, (member) => probeLive(member, { fetchImpl }));
