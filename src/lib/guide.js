@@ -150,7 +150,7 @@ export function renderGuide() {
     <h1>스텔노트 팬 API</h1>
     <p class="lead">
       카페 공지, 치지직 생방송 상태, 공개 곡 목록을 한 번에 JSON으로 받아 쓰는 API입니다.
-      인증 키 없이 호출할 수 있고, 응답은 Cloudflare 엣지에서 짧게 캐시됩니다.
+      응답은 Cloudflare 엣지에서 짧게 캐시됩니다.
     </p>
     <div class="notice-line">비공식 팬 프로젝트 · 스텔라이브와 공식적인 관련이 없습니다</div>
     <div class="base">
@@ -159,9 +159,7 @@ export function renderGuide() {
       <button class="copy" data-copy="https://stelnote-api.stelnote.workers.dev">복사</button>
     </div>
     <div class="chips">
-      <span class="chip">인증 없음</span>
       <span class="chip">CORS 허용</span>
-      <span class="chip">무료 플랜 · 하루 10만 요청</span>
       <span class="chip">캐시 45~300초</span>
     </div>
   </div>
