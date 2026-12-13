@@ -2,6 +2,7 @@ import { MEMBERS, findMember } from "./data/members.js";
 import { ALL_SONGS, parseSongQuery, recentSongs } from "./lib/songs.js";
 import { collectNotices, filterNotices, parseNoticeQuery } from "./lib/notices.js";
 import { buildStatus } from "./lib/status.js";
+import { loadLiveStats, selectMember } from "./lib/livestats.js";
 import { renderGuide } from "./lib/guide.js";
 import {
   CORS_HEADERS,
@@ -46,6 +47,7 @@ function indexPayload(origin) {
       { path: "/api/notices/important", description: "중요 공지 (같은 파라미터)" },
       { path: "/api/status", alias: "/api/live-status", description: "오늘 방송 상태 (LIVE·ENDED_TODAY·DAY_OFF·OFF_AIR_NOTICE·STANDBY)" },
       { path: "/api/songs", alias: "/api/music/recent", description: "곡 목록 (member, type, limit)" },
+      { path: "/api/live/chat-stats", description: "지금 생방 중인 멤버의 분당 채팅 수·화력 지수 (member)" },
       { path: "/api/members", description: "멤버 ID 목록" },
     ],
     docs: `${origin}/`,
@@ -77,7 +79,7 @@ async function noticesPayload(url, forcedType) {
   };
 }
 
-async function handle(request, ctx) {
+async function handle(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const pretty = url.searchParams.get("pretty") === "1";
@@ -119,6 +121,28 @@ async function handle(request, ctx) {
     });
   }
 
+  if (path === "/api/live/chat-stats") {
+    const memberParam = String(url.searchParams.get("member") || "").trim();
+    const member = memberParam ? findMember(memberParam) : null;
+    if (memberParam && !member) {
+      return errorResponse(400, "unknown_member", `알 수 없는 멤버입니다: ${memberParam}`);
+    }
+
+    const result = await loadLiveStats({ env });
+    if (!result.ok) {
+      const notReady = result.reason === "not_configured";
+      return errorResponse(
+        notReady ? 503 : 502,
+        "live_stats_unavailable",
+        notReady
+          ? "실시간 채팅 통계를 준비 중입니다. 잠시 뒤 다시 시도해 주세요."
+          : "실시간 채팅 통계를 지금 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요."
+      );
+    }
+
+    return jsonResponse(selectMember(result.data, member && member.id), { maxAge: 20, pretty });
+  }
+
   return errorResponse(404, "not_found", `없는 경로입니다: ${path}`, {
     hint: "/api 에서 엔드포인트 목록을 볼 수 있습니다.",
   });
@@ -133,7 +157,7 @@ export default {
       return errorResponse(405, "method_not_allowed", "GET 요청만 지원합니다.");
     }
     try {
-      return await handle(request, ctx);
+      return await handle(request, env, ctx);
     } catch (error) {
       return errorResponse(
         502,

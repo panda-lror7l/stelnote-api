@@ -55,6 +55,7 @@ test("루트는 안내 페이지를 돌려준다", async () => {
   assert.match(html, /스텔노트 팬 API/);
   assert.match(html, /주식회사 스텔라이브와 공식적인 관련이 없습니다/);
   assert.match(html, /\/api\/notices/);
+  assert.match(html, /\/api\/live\/chat-stats/);
   assert.doesNotMatch(html, /10만|무료 플랜|free plan/i);
   assert.doesNotMatch(html, /인증 없음|인증 키/);
 });
@@ -64,7 +65,7 @@ test("/api 색인", async () => {
   assert.equal(response.status, 200);
   const data = await response.json();
   assert.equal(data.ok, true);
-  assert.equal(data.endpoints.length, 5);
+  assert.equal(data.endpoints.length, 6);
   assert.equal(data.members, 15);
   assert.equal(data.songs, 77);
 });

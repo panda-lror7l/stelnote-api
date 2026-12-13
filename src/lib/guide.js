@@ -160,7 +160,7 @@ export function renderGuide() {
     </div>
     <div class="chips">
       <span class="chip">CORS 허용</span>
-      <span class="chip">캐시 45~300초</span>
+      <span class="chip">캐시 20~300초</span>
     </div>
   </div>
 
@@ -174,7 +174,10 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/status
 curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?member=tabi&limit=5"
 
 <span class="c"># 중요 공지만 (휴방·시간변경·지각·결방 등)</span>
-curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&limit=10"</pre>
+curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&limit=10"
+
+<span class="c"># 지금 생방 중인 멤버의 분당 채팅 수·화력 지수</span>
+curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
     <p class="sub" style="margin-top:18px">브라우저에서 바로 호출해 보기</p>
     <div class="demo">
       <div class="row">
@@ -182,6 +185,7 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&li
         <button data-demo="/api/notices?limit=5">/api/notices?limit=5</button>
         <button data-demo="/api/notices?type=important&limit=5">/api/notices?type=important</button>
         <button data-demo="/api/songs?member=tabi&limit=5">/api/songs?member=tabi</button>
+        <button data-demo="/api/live/chat-stats">/api/live/chat-stats</button>
       </div>
       <div class="meta" id="demo-meta">버튼을 누르면 실제 응답이 여기에 표시됩니다.</div>
       <pre class="small" id="demo-out">// 대기 중</pre>
@@ -281,6 +285,53 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&li
     </div>
 
     <div class="endpoint">
+      <h3>실시간 채팅 화력</h3>
+      <div class="path"><span class="method">GET</span><code>/api/live/chat-stats</code></div>
+      <p class="desc">지금 생방 중인 멤버만 골라 분당 채팅 수·평소 대비 배수·ㅋㅋ 비율·화력 지수를 돌려줍니다. 15명 방송을 지켜보는 쪽이 10초마다 센 숫자를 20초 캐시로 받아 화력 지수가 높은 순으로 정리합니다. 아무도 방송하지 않으면 <code>liveCount: 0</code>, <code>members: []</code> 입니다.</p>
+      <table>
+        <tr><th>필드</th><th>설명</th></tr>
+        <tr><td><code>monitored</code></td><td>감시 중인 멤버 수(15)</td></tr>
+        <tr><td><code>liveCount</code></td><td>지금 방송 중인 멤버 수</td></tr>
+        <tr><td><code>chatPerMin</code></td><td>최근 1분 채팅을 분당으로 환산한 값</td></tr>
+        <tr><td><code>baselinePerMin</code></td><td>그 앞 2분의 평소 채팅(분당)</td></tr>
+        <tr><td><code>ratio</code></td><td>지금이 평소의 몇 배인지. 방송을 켠 지 1분이 안 됐으면 <code>null</code></td></tr>
+        <tr><td><code>laughShare</code></td><td>최근 1분 채팅 중 ㅋ·ㅎ·ㅠ 등이 들어간 비율(0~1)</td></tr>
+        <tr><td><code>donations</code></td><td>최근 1분 후원 건수</td></tr>
+        <tr><td><code>fireIndex</code></td><td>화력 지수 0~100 — 평소 대비·분당 채팅·ㅋㅋ 비율·후원을 합친 값</td></tr>
+      </table>
+      <table>
+        <tr><th>파라미터</th><th>설명</th></tr>
+        <tr><td><code>member</code></td><td>멤버 ID로 한 명만 보기 (<code>tabi</code>, <code>nana</code> …)</td></tr>
+        <tr><td><code>pretty</code></td><td><code>1</code>이면 들여쓴 JSON</td></tr>
+      </table>
+      <p class="desc">화력 지수는 평소 대비 3배·분당 150건·ㅋㅋ 50%·후원 3건이면 100 이 되도록 담았습니다. 방송이 끝나면 그 멤버는 목록에서 빠지고, 한 번도 방송하지 않은 시간대에는 0명으로 나옵니다.</p>
+      <pre class="small"><span class="c">// GET /api/live/chat-stats</span>
+{
+  <span class="k">"ok"</span>: <span class="n">true</span>,
+  <span class="k">"updatedAt"</span>: <span class="s">"2026-12-14T12:00:10.000Z"</span>,
+  <span class="k">"liveCount"</span>: <span class="n">2</span>,
+  <span class="k">"monitored"</span>: <span class="n">15</span>,
+  <span class="k">"summary"</span>: { <span class="k">"liveCount"</span>: <span class="n">2</span>, <span class="k">"totalChatPerMin"</span>: <span class="n">94</span>, <span class="k">"hottest"</span>: { <span class="k">"memberId"</span>: <span class="s">"tabi"</span>, <span class="k">"memberName"</span>: <span class="s">"아라하시 타비"</span>, <span class="k">"fireIndex"</span>: <span class="n">62</span> } },
+  <span class="k">"members"</span>: [
+    {
+      <span class="k">"memberId"</span>: <span class="s">"tabi"</span>,
+      <span class="k">"memberName"</span>: <span class="s">"아라하시 타비"</span>,
+      <span class="k">"color"</span>: <span class="s">"#a9e5ff"</span>,
+      <span class="k">"title"</span>: <span class="s">"명조 공방 같이 보기 !"</span>,
+      <span class="k">"viewers"</span>: <span class="n">3378</span>,
+      <span class="k">"chatPerMin"</span>: <span class="n">74</span>,
+      <span class="k">"baselinePerMin"</span>: <span class="n">31</span>,
+      <span class="k">"ratio"</span>: <span class="n">2.4</span>,
+      <span class="k">"laughShare"</span>: <span class="n">0.41</span>,
+      <span class="k">"donations"</span>: <span class="n">1</span>,
+      <span class="k">"fireIndex"</span>: <span class="n">62</span>,
+      <span class="k">"chzzkUrl"</span>: <span class="s">"https://chzzk.naver.com/live/a6c4ddb09cdb160478996007bff35296"</span>
+    }
+  ]
+}</pre>
+    </div>
+
+    <div class="endpoint">
       <h3>곡 목록</h3>
       <div class="path"><span class="method">GET</span><code>/api/songs</code><span class="alias">= /api/music/recent</span></div>
       <p class="desc">원곡 20곡과 커버 57곡, 모두 77곡입니다. 발매일이 있는 원곡을 먼저 최신 순으로 두고, 날짜가 없는 커버는 원본 목록 순서를 지킵니다.</p>
@@ -330,7 +381,7 @@ ${memberRows}
         <p class="desc"><strong style="color:var(--text)">비공식 데이터입니다.</strong><br>
         네이버 카페 공개 글과 치지직 공개 API를 읽어 정리한 값이라, 멤버가 글을 고치거나 지우면 늦게 반영되거나 빠질 수 있습니다.</p>
         <p class="desc"><strong style="color:var(--text)">원본 서비스에 부담을 주지 마세요.</strong><br>
-        응답은 45~300초 캐시됩니다. 같은 요청을 몇 초 간격으로 반복하기보다 캐시된 응답을 쓰는 편이 좋습니다.</p>
+        응답은 20~300초 캐시됩니다. 같은 요청을 몇 초 간격으로 반복하기보다 캐시된 응답을 쓰는 편이 좋습니다.</p>
       </div>
       <div>
         <p class="desc"><strong style="color:var(--text)">상업적 이용은 하지 않습니다.</strong><br>

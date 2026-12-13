@@ -15,6 +15,7 @@
 | `GET /api/notices` | 15명 카페 게시판의 최근 글을 최신 순으로 |
 | `GET /api/notices/important` | 중요 공지만 (`/api/notices?type=important` 와 같음) |
 | `GET /api/status` | 오늘 방송 상태 (`/api/live-status` 와 같음) |
+| `GET /api/live/chat-stats` | 지금 생방 중인 멤버의 분당 채팅 수·화력 지수 |
 | `GET /api/songs` | 곡 목록 (`/api/music/recent` 와 같음) |
 | `GET /api/members` | 멤버 ID 목록 |
 | `GET /api` | 엔드포인트 색인 |
@@ -51,6 +52,32 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/status
 
 하루는 06:00 KST 에 시작해 다음날 05:59 에 끝나므로 새벽에 끝난 방송도 그 방송일의 방종으로 들어갑니다. 응답의 `day` 가 지금 방송일이고, `summary` 는 `live`·`endedToday`·`dayOff`·`offAirNotice`·`standby` 를 셉니다.
 
+### 실시간 채팅 화력
+
+```bash
+curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats
+curl -s "https://stelnote-api.stelnote.workers.dev/api/live/chat-stats?member=tabi"
+```
+
+지금 생방 중인 멤버만, 지금 이 순간의 채팅 화력을 돌려줍니다. 15명 방송을 지켜보는 수집기가 10초마다 센 숫자를 20초 캐시로 받아 화력 지수 높은 순으로 정렬합니다. 아무도 방송하지 않으면 `liveCount: 0`, `members: []` 입니다.
+
+| 필드 | 설명 |
+| --- | --- |
+| `monitored` | 감시 중인 멤버 수(15) |
+| `liveCount` | 지금 방송 중인 멤버 수 |
+| `updatedAt` | 이 숫자를 만든 시각(ISO) |
+| `chatPerMin` | 최근 1분 채팅을 분당으로 환산한 값 |
+| `baselinePerMin` | 그 앞 2분의 평소 채팅(분당) |
+| `ratio` | 지금이 평소의 몇 배인지. 방송을 켠 지 1분이 안 됐으면 `null` |
+| `laughShare` | 최근 1분 채팅 중 ㅋ·ㅎ·ㅠ 등이 들어간 비율(0~1) |
+| `donations` | 최근 1분 후원 건수 |
+| `fireIndex` | 화력 지수 0~100 — 평소 대비·분당 채팅·ㅋㅋ 비율·후원을 합친 값 |
+| `summary` | `liveCount`·`totalChatPerMin`·`hottest` |
+
+화력 지수는 평소 대비 3배·분당 150건·ㅋㅋ 50%·후원 3건이면 100 이 됩니다. 방송이 끝나면 그 멤버는 목록에서 빠집니다.
+
+이 경로는 수집기가 켜져 있어야 답합니다. 수집기가 꺼져 있으면 `502` 와 `live_stats_unavailable` 을 돌려주므로, 위젯에서는 이 에러를 "지금은 볼 수 없음"으로 표시하면 됩니다.
+
 ### 곡
 
 ```bash
@@ -66,6 +93,7 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/songs?member=tabi&type=or
 | 대상 | TTL |
 | --- | --- |
 | `/api/status` | 45초 |
+| `/api/live/chat-stats` | 20초 |
 | `/api/notices*` | 120초 |
 | `/api/songs` | 1시간 |
 | `/api/members` | 1일 |
@@ -83,10 +111,12 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/songs?member=tabi&type=or
 
 ```bash
 npm install
-npm test          # node:test, 34개
+npm test          # node:test
 npx wrangler dev  # 로컬 실행
 npx wrangler deploy
 ```
+
+`/api/live/chat-stats` 는 채팅 화력을 모으는 수집기 주소를 `CLIP_BOT_STATS_URL` 시크릿으로 받습니다. 저장소에는 주소를 두지 않고, `wrangler secret put CLIP_BOT_STATS_URL` 로 넣습니다. 그 시크릿이 없으면 이 경로만 503 으로 답하고 나머지는 그대로 동작합니다.
 
 ## 라이선스
 
