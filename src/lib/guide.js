@@ -21,6 +21,7 @@ export function renderGuide() {
 <meta name="description" content="스텔노트 팬 커뮤니티 도구에서 운영하는 비공식 공개 API. 카페 공지, 치지직 방송 상태, 곡 목록을 JSON으로 제공합니다.">
 <style>
   :root {
+    color-scheme: dark;
     --bg: #0a0b0d;
     --panel: #111317;
     --panel-2: #15181d;
@@ -81,7 +82,7 @@ export function renderGuide() {
   .copy:hover { color: var(--text); border-color: #333a45; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { font-size: 12.5px; color: #b9c1cd; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
-  section { padding: 38px 0; border-top: 1px solid var(--line-soft); }
+  section { padding: 38px 0; border-top: 1px solid var(--line-soft); scroll-margin-top: 70px; }
   h2 { font-size: 22px; margin: 0 0 6px; letter-spacing: -0.02em; }
   h2 .num { color: var(--muted); font-family: var(--code); font-size: 14px; margin-right: 8px; }
   .sub { color: var(--muted); font-size: 14.5px; margin: 0 0 20px; }
@@ -91,7 +92,12 @@ export function renderGuide() {
     margin: 0;
   }
   pre.small { font-size: 12.3px; max-height: 340px; }
+  pre { scrollbar-width: thin; scrollbar-color: #2c333d transparent; }
+  pre::-webkit-scrollbar { width: 10px; height: 10px; }
+  pre::-webkit-scrollbar-thumb { background: #2c333d; border-radius: 6px; }
+  pre::-webkit-scrollbar-track { background: transparent; }
   .k { color: #7dd3fc; } .s { color: #a7f3d0; } .c { color: #6f7887; } .n { color: #fcd34d; }
+  #demo-out { white-space: pre-wrap; word-break: break-word; }
   .endpoint {
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
     padding: 20px 20px 6px; margin: 18px 0;
@@ -115,7 +121,12 @@ export function renderGuide() {
   .demo button:hover { border-color: #3a4250; }
   .demo .meta { font-family: var(--code); font-size: 12px; color: var(--muted); margin-bottom: 10px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .bar nav { display: none; } }
+  @media (max-width: 760px) {
+    .grid2 { grid-template-columns: 1fr; }
+    .bar nav { display: none; }
+    .hero { padding-top: 46px; }
+    table.members { display: block; overflow-x: auto; white-space: nowrap; }
+  }
   footer { border-top: 1px solid var(--line-soft); padding: 34px 0 60px; color: var(--muted); font-size: 13px; }
   footer .disclaimer { color: #c2c8d2; margin-bottom: 10px; }
   .foot-links { display: flex; flex-wrap: wrap; gap: 16px; }
@@ -176,6 +187,7 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&li
       </div>
       <div class="meta" id="demo-meta">버튼을 누르면 실제 응답이 여기에 표시됩니다.</div>
       <pre class="small" id="demo-out">// 대기 중</pre>
+      <div style="height:8px"></div>
     </div>
   </section>
 
@@ -303,7 +315,7 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&li
   <section id="members">
     <h2><span class="num">03</span>멤버</h2>
     <p class="sub">활동 14명과 설립자 강지, 모두 15명입니다.</p>
-    <table>
+    <table class="members">
       <tr><th>ID</th><th>이름</th><th>기수</th><th>치지직</th><th>공지 출처</th></tr>
 ${memberRows}
     </table>
