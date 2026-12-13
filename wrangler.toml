@@ -1,0 +1,8 @@
+name = "stelnote-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# 무료 플랜: 하루 10만 요청. 캐시는 Workers Cache API(caches.default)만 씁니다.
+[observability]
+enabled = true

@@ -1,0 +1,19 @@
+{
+  "name": "stelnote-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "스텔노트(StelNote) 팬 도구용 비공식 공개 API — 카페 공지, 치지직 방송 상태, 곡 목록",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "wrangler": "^3.114.17"
+  }
+}

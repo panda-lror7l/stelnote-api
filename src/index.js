@@ -1,0 +1,148 @@
+import { MEMBERS, findMember } from "./data/members.js";
+import { ALL_SONGS, parseSongQuery, recentSongs } from "./lib/songs.js";
+import { collectNotices, filterNotices, parseNoticeQuery } from "./lib/notices.js";
+import { buildStatus } from "./lib/status.js";
+import { renderGuide } from "./lib/guide.js";
+import {
+  CORS_HEADERS,
+  edgeCache,
+  errorResponse,
+  htmlResponse,
+  jsonResponse,
+} from "./lib/http.js";
+
+const VERSION = "1.0.0";
+const DISCLAIMER =
+  "스텔노트(StelNote) 팬 커뮤니티 도구에서 제공하는 비공식 공개 API이며, 주식회사 스텔라이브와 공식적인 관련이 없습니다.";
+
+function memberPayload() {
+  return MEMBERS.map((member) => ({
+    id: member.id,
+    name: member.name,
+    nameEn: member.nameEn,
+    gen: member.gen,
+    unit: member.unit,
+    color: member.color,
+    birthday: member.birthday,
+    debut: member.debut,
+    chzzkUrl: `https://chzzk.naver.com/${member.chzzkId}`,
+    hasCafeNotices: Boolean(member.cafeMenuId),
+  }));
+}
+
+function indexPayload(origin) {
+  return {
+    ok: true,
+    name: "StelNote Fan API",
+    nameKo: "스텔노트 팬 API",
+    version: VERSION,
+    baseUrl: origin,
+    description:
+      "카페 공지, 치지직 생방송 상태, 공개 곡 목록을 JSON으로 제공하는 비공식 팬 API",
+    members: MEMBERS.length,
+    songs: ALL_SONGS.length,
+    endpoints: [
+      { path: "/api/notices", description: "멤버 카페 공지 통합 (member, limit, keyword, type)" },
+      { path: "/api/notices/important", description: "중요 공지 (같은 파라미터)" },
+      { path: "/api/status", alias: "/api/live-status", description: "오늘 방송 상태 (LIVE·OFF_AIR_NOTICE·STANDBY)" },
+      { path: "/api/songs", alias: "/api/music/recent", description: "곡 목록 (member, type, limit)" },
+      { path: "/api/members", description: "멤버 ID 목록" },
+    ],
+    docs: `${origin}/`,
+    source: "https://github.com/panda-lror7l/stelnote-api",
+    disclaimer: DISCLAIMER,
+  };
+}
+
+async function noticesPayload(url, forcedType) {
+  const parsed = parseNoticeQuery(url.searchParams);
+  if (parsed.error) return errorResponse(400, parsed.error.code, parsed.error.message);
+
+  const { notices, failed } = await collectNotices({});
+  const filtered = filterNotices(notices, {
+    memberId: parsed.member?.id,
+    keyword: parsed.keyword,
+    type: forcedType || parsed.type,
+  });
+
+  return {
+    ok: true,
+    count: Math.min(filtered.length, parsed.limit),
+    total: filtered.length,
+    updatedAt: new Date().toISOString(),
+    member: parsed.member?.id || null,
+    type: forcedType || parsed.type || null,
+    failedMembers: failed,
+    notices: filtered.slice(0, parsed.limit),
+  };
+}
+
+async function handle(request, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const pretty = url.searchParams.get("pretty") === "1";
+
+  if (path === "/") return htmlResponse(renderGuide());
+
+  if (path === "/api") {
+    return jsonResponse(indexPayload(url.origin), { maxAge: 300, pretty });
+  }
+
+  if (path === "/api/members") {
+    return edgeCache(request, ctx, 86400, () =>
+      jsonResponse({ ok: true, count: MEMBERS.length, members: memberPayload() }, { maxAge: 86400, pretty })
+    );
+  }
+
+  if (path === "/api/notices" || path === "/api/notices/important") {
+    const forcedType = path === "/api/notices/important" ? "important" : null;
+    return edgeCache(request, ctx, 120, async () => {
+      const payload = await noticesPayload(url, forcedType);
+      if (!payload.ok) return payload;
+      return jsonResponse(payload, { maxAge: 120, pretty });
+    });
+  }
+
+  if (path === "/api/status" || path === "/api/live-status") {
+    return edgeCache(request, ctx, 45, async () => {
+      const data = await buildStatus({});
+      return jsonResponse({ ok: true, ...data }, { maxAge: 45, pretty });
+    });
+  }
+
+  if (path === "/api/songs" || path === "/api/music/recent") {
+    return edgeCache(request, ctx, 3600, () => {
+      const parsed = parseSongQuery(url.searchParams);
+      if (parsed.error) return errorResponse(400, parsed.error.code, parsed.error.message);
+      const { total, songs } = recentSongs(parsed);
+      return jsonResponse({ ok: true, count: songs.length, total, songs }, { maxAge: 3600, pretty });
+    });
+  }
+
+  return errorResponse(404, "not_found", `없는 경로입니다: ${path}`, {
+    hint: "/api 에서 엔드포인트 목록을 볼 수 있습니다.",
+  });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return errorResponse(405, "method_not_allowed", "GET 요청만 지원합니다.");
+    }
+    try {
+      return await handle(request, ctx);
+    } catch (error) {
+      return errorResponse(
+        502,
+        "upstream_error",
+        "원본 데이터를 받아오지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+        { detail: String(error && error.message ? error.message : error).slice(0, 180) }
+      );
+    }
+  },
+};
+
+export { findMember };
