@@ -72,6 +72,53 @@ export async function fetchRecentVideos(member, { fetchImpl = fetch } = {}) {
   }
 }
 
+// 한꺼번에 너무 많이 부르면 원본 쪽에서 막히므로 조금씩 나눠 부릅니다.
+async function mapLimit(items, limit, task) {
+  const out = new Array(items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      out[index] = await task(items[index], index);
+    }
+  });
+  await Promise.all(runners);
+  return out;
+}
+
+/**
+ * 진단용: 생방송을 조회하고 실패하면 이유를 같이 돌려줍니다.
+ * 이유 형식은 `http:429`, `body:404`, `empty` 처럼 짧게 둡니다.
+ */
+async function probeLive(member, { fetchImpl = fetch } = {}) {
+  const url = `${CHZZK_API}/${member.chzzkId}/live-detail`;
+  try {
+    const data = await cachedJson(`chzzk/${member.chzzkId}`, 45, fetchImpl, url, {
+      headers: { accept: "application/json", "user-agent": USER_AGENT },
+    });
+    if (!data) return { content: null, error: "body:empty" };
+    if (!data.content && data.code && Number(data.code) !== 200) return { content: null, error: `body:${data.code}` };
+    return { content: data.content || null, error: null };
+  } catch (error) {
+    return { content: null, error: String(error && error.message ? error.message : error).slice(0, 80) };
+  }
+}
+
+async function probeVideos(member, { fetchImpl = fetch } = {}) {
+  const url = `${CHZZK_VIDEOS_API}/${member.chzzkId}/videos?size=5&sortType=LATEST`;
+  try {
+    const data = await cachedJson(`chzzk-videos/${member.chzzkId}`, 45, fetchImpl, url, {
+      headers: { accept: "application/json", "user-agent": USER_AGENT },
+    });
+    if (!data) return { videos: [], error: "body:empty" };
+    if (!Array.isArray(data?.content?.data)) return { videos: [], error: `body:${data.code ?? "no-data"}` };
+    return { videos: data.content.data, error: null };
+  } catch (error) {
+    return { videos: [], error: String(error && error.message ? error.message : error).slice(0, 80) };
+  }
+}
+
 /** 다시보기 한 건에서 방송 시각·길이를 뽑습니다. 다시보기(REPLAY)가 아니면 null. */
 export function replayInfo(video) {
   if (!video || video.videoType !== "REPLAY") return null;
@@ -180,15 +227,36 @@ export async function buildStatus({
   now = Date.now(),
   members = MEMBERS,
   dayStartHour = DAY_START_HOUR,
+  concurrency = 4,
 } = {}) {
-  const [noticeResult, lives, videos] = await Promise.all([
-    collectNotices({ members, fetchImpl, perMember: 10 }),
-    Promise.all(members.map((member) => fetchLive(member, { fetchImpl }))),
-    Promise.all(members.map((member) => fetchRecentVideos(member, { fetchImpl }))),
-  ]);
+  const noticeResult = await collectNotices({ members, fetchImpl, perMember: 10 });
+
+  // 생방송을 먼저 보고, 꺼져 있는 멤버만 다시보기를 확인합니다.
+  const liveProbes = await mapLimit(members, concurrency, (member) => probeLive(member, { fetchImpl }));
+  const lives = liveProbes.map((probe) => probe.content);
+
+  const needVideos = members.map((member, index) => ({ member, index })).filter(({ index }) => !liveInfo(lives[index]));
+  const videoProbes = new Array(members.length).fill(null);
+  const probes = await mapLimit(needVideos, concurrency, ({ member }) => probeVideos(member, { fetchImpl }));
+  needVideos.forEach(({ index }, position) => {
+    videoProbes[index] = probes[position];
+  });
+
+  const failures = [];
+  members.forEach((member, index) => {
+    if (liveProbes[index] && liveProbes[index].error) {
+      failures.push({ memberId: member.id, kind: "live", reason: liveProbes[index].error });
+    }
+    const videoProbe = videoProbes[index];
+    if (videoProbe && videoProbe.error) {
+      failures.push({ memberId: member.id, kind: "videos", reason: videoProbe.error });
+    }
+  });
 
   const rows = members.map((member, index) =>
-    deriveStatus(member, lives[index], noticeResult.notices, now, videos[index], { dayStartHour })
+    deriveStatus(member, lives[index], noticeResult.notices, now, (videoProbes[index] && videoProbes[index].videos) || [], {
+      dayStartHour,
+    })
   );
 
   const count = (status) => rows.filter((row) => row.status === status).length;
@@ -199,6 +267,7 @@ export async function buildStatus({
     dayOff: count("DAY_OFF"),
     offAirNotice: count("OFF_AIR_NOTICE"),
     standby: count("STANDBY"),
+    failed: failures.length,
   };
 
   return {
@@ -206,6 +275,7 @@ export async function buildStatus({
     day: broadcastDay(now, { dayStartHour }),
     dayStartHour,
     summary,
+    failures,
     members: rows,
   };
 }
