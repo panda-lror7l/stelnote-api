@@ -94,11 +94,11 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/songs?member=tabi&type=or
 | --- | --- |
 | `/api/status` | 45초 |
 | `/api/live/chat-stats` | 20초 |
-| `/api/notices*` | 120초 |
+| `/api/notices*` | 45초 |
 | `/api/songs` | 1시간 |
 | `/api/members` | 1일 |
 | 치지직 생방송 조회 | 45초 |
-| 카페 게시판 조회 | 120초 |
+| 카페 게시판 조회 | 45초 |
 
 ## 데이터
 

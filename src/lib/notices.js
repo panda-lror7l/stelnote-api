@@ -88,7 +88,7 @@ export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember 
   };
   // useCache=false 면 캐시 조회·저장 없이 바로 부릅니다(서브리퀘스트 한도 절약).
   const data = useCache
-    ? await cachedJson(`cafe/${member.cafeMenuId}/${perMember}`, 120, fetchImpl, url, { headers })
+    ? await cachedJson(`cafe/${member.cafeMenuId}/${perMember}`, 45, fetchImpl, url, { headers })
     : await fetchJson(fetchImpl, url, { headers });
   const list = data?.message?.result?.articleList;
   if (!Array.isArray(list)) return [];

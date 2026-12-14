@@ -98,10 +98,10 @@ async function handle(request, env, ctx) {
 
   if (path === "/api/notices" || path === "/api/notices/important") {
     const forcedType = path === "/api/notices/important" ? "important" : null;
-    return edgeCache(request, ctx, 120, async () => {
+    return edgeCache(request, ctx, 45, async () => {
       const payload = await noticesPayload(url, forcedType);
       if (!payload.ok) return payload;
-      return jsonResponse(payload, { maxAge: 120, pretty });
+      return jsonResponse(payload, { maxAge: 45, pretty });
     });
   }
 
