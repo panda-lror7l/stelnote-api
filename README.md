@@ -12,7 +12,7 @@
 
 | 경로 | 설명 |
 | --- | --- |
-| `GET /api/notices` | 15명 카페 게시판의 최근 글을 최신 순으로 (공개 글은 `preview` 에 본문 앞부분, 회원 전용 글은 `null` + 오늘 일정 `scheduleHint`) |
+| `GET /api/notices` | 15명 카페 게시판의 최근 글을 최신 순으로 (공개 글은 `preview` 에 본문 앞부분, 회원 전용 글은 `null` + 오늘 일정 `scheduleHint`, 방송 시각 `broadcastTime`) |
 | `GET /api/notices/important` | 중요 공지만 (`/api/notices?type=important` 와 같음) |
 | `GET /api/status` | 오늘 방송 상태 (`/api/live-status` 와 같음) |
 | `GET /api/live/chat-stats` | 지금 생방 중인 멤버의 분당 채팅 수·화력 지수 |
@@ -34,7 +34,9 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?member=tabi&limit
 | `type` | | `important` · `urgent` |
 | `pretty` | | `1`이면 들여쓴 JSON |
 
-응답의 각 공지는 `id`, `memberId`, `memberName`, `title`, `url`, `menuName`, `timestamp`, `isImportant`, `tags` 를 갖습니다. 태그는 휴방, 결방, 시간변경, 지각, 조기종료, 합방, 뱅온, 일정, 공지 아홉 가지이고, `urgent` 는 이 중 일정이 흔들리는 다섯 가지(휴방·결방·시간변경·지각·조기종료)만 남깁니다.
+응답의 각 공지는 `id`, `memberId`, `memberName`, `title`, `url`, `menuName`, `timestamp`, `isImportant`, `tags`, `broadcastTime`, `dayOff` 를 갖습니다. 태그는 휴방, 결방, 시간변경, 지각, 조기종료, 합방, 뱅온, 일정, 공지 아홉 가지이고, `urgent` 는 이 중 일정이 흔들리는 다섯 가지(휴방·결방·시간변경·지각·조기종료)만 남깁니다.
+
+`broadcastTime` 은 제목·본문(전체)·오늘 일정에서 읽은 방송 예정 시각을 24시간제 `HH:MM` 으로 담습니다(찾지 못하면 `null`). `08:30`·`오후 8시`·`저녁 9시 반` 같은 표현을 읽으며, 기준 없는 `8시`는 저녁 방송으로 보아 `20:00` 으로 적습니다. 첫 번째로 나온 시각을 씁니다. `dayOff` 는 제목·본문·일정이 휴방이나 결방을 말할 때 `true` 입니다.
 
 앞쪽 몇 건에는 `preview` 가 붙습니다. 공개 글은 본문 앞부분(180자), 회원 전용 글은 `preview: null` 과 `previewLocked: true` 입니다. 오늘(KST) 작성된 글에 `preview` 가 없으면 오늘 StelLight 일정을 한 줄로 정리한 `scheduleHint` 가 붙습니다(일정이 없으면 `null`). 예: `18:20 · 저챗 + 크랙 광고 방송 예정`, `오늘 휴방`, `오늘 방송 예정 (시간 미정)`. 일정은 [StelLight](https://stellight.fans)(MIT 라이선스) 공개 API에서 받아 2분 캐시하고, 실패하면 조용히 `null` 로 둡니다.
 

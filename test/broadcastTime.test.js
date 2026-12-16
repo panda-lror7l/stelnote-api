@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { extractBroadcastInfo, extractBroadcastTime, isDayOffText } from "../src/lib/broadcastTime.js";
+
+test("제목·본문의 한국어 시각 표현을 24시간제로 읽는다", () => {
+  assert.equal(extractBroadcastTime("오늘 19시에 방송"), "19:00");
+  assert.equal(extractBroadcastTime("19시 30분 방송"), "19:30");
+  assert.equal(extractBroadcastTime("오후 8시 방송!"), "20:00");
+  assert.equal(extractBroadcastTime("저녁 9시 반에 봐요"), "21:30");
+  assert.equal(extractBroadcastTime("아침 8시 30분"), "08:30");
+  assert.equal(extractBroadcastTime("새벽 1시"), "01:00");
+  assert.equal(extractBroadcastTime("오전 10시"), "10:00");
+  assert.equal(extractBroadcastTime("낮 2시"), "14:00");
+  assert.equal(extractBroadcastTime("밤 12시"), "00:00");
+  assert.equal(extractBroadcastTime("오후 12시"), "12:00");
+  assert.equal(extractBroadcastTime("8시 반 방송"), "20:30");
+  assert.equal(extractBroadcastTime("8시30분"), "20:30");
+  assert.equal(extractBroadcastTime("08시 방송"), "08:00");
+});
+
+test("콜론 시각도 읽고 시각이 없으면 null", () => {
+  assert.equal(extractBroadcastTime("20:00 방송"), "20:00");
+  assert.equal(extractBroadcastTime("09:30 등교"), "09:30");
+  assert.equal(extractBroadcastTime("9:30 방송"), "21:30");
+  assert.equal(extractBroadcastTime("오후 8:30"), "20:30");
+  assert.equal(extractBroadcastTime("1시간 30분 걸려요"), null);
+  assert.equal(extractBroadcastTime("24시 방송"), null);
+  assert.equal(extractBroadcastTime("오늘은 아무래도"), null);
+  assert.equal(extractBroadcastTime(null), null);
+});
+
+test("여러 시각이 있으면 먼저 나온 시각을 쓴다", () => {
+  const text = "오후 9시에 방송 켤게요! 일정이 늦게 끝나서 10시에 올 수도 있어요";
+  assert.equal(extractBroadcastTime(text), "21:00");
+  assert.equal(extractBroadcastTime("오늘 20:00 방송 / 내일 18:00 방송"), "20:00");
+});
+
+test("휴방·결방 표현을 찾는다", () => {
+  assert.equal(isDayOffText("오늘은 휴방입니다"), true);
+  assert.equal(isDayOffText("류방 공지"), true);
+  assert.equal(isDayOffText("오늘 방송 결방 안내"), true);
+  assert.equal(isDayOffText("오늘은 쉽니다"), true);
+  assert.equal(isDayOffText("오늘은 쉬어 갑니다"), true);
+  assert.equal(isDayOffText("오늘 방송 9시"), false);
+  assert.deepEqual(extractBroadcastInfo("오늘은 휴방입니다"), { broadcastTime: null, dayOff: true });
+  assert.deepEqual(extractBroadcastInfo("오후 7시에 봬요"), { broadcastTime: "19:00", dayOff: false });
+});

@@ -200,7 +200,7 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
     <div class="endpoint">
       <h3>멤버 카페 공지</h3>
       <div class="path"><span class="method">GET</span><code>/api/notices</code></div>
-      <p class="desc">15명 멤버의 카페 게시판에서 최근 글을 모아 최신 순으로 돌려줍니다. 한 번에 최대 50건입니다. 공개 글은 본문 앞부분을 <code>preview</code>에 함께 담고, 회원 전용 글은 <code>null</code>로 둡니다.</p>
+      <p class="desc">15명 멤버의 카페 게시판에서 최근 글을 모아 최신 순으로 돌려줍니다. 한 번에 최대 50건입니다. 공개 글은 본문 앞부분을 <code>preview</code>에 함께 담고, 회원 전용 글은 <code>null</code>로 둡니다. 제목·본문·오늘 일정에서 읽은 방송 예정 시각은 <code>broadcastTime</code>(24시간제 <code>HH:MM</code>, 없으면 <code>null</code>)에, 휴방·결방 여부는 <code>dayOff</code>에 담습니다.</p>
       <table>
         <tr><th>파라미터</th><th>설명</th></tr>
         <tr><td><code>member</code></td><td>멤버 ID로 거르기 (<code>tabi</code>, <code>hina</code> …)</td></tr>
@@ -224,6 +224,8 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
       <span class="k">"timestamp"</span>: <span class="s">"2026-12-13T03:14:22.000Z"</span>,
       <span class="k">"isImportant"</span>: <span class="n">false</span>,
       <span class="k">"tags"</span>: [],
+      <span class="k">"broadcastTime"</span>: <span class="s">"21:00"</span>,
+      <span class="k">"dayOff"</span>: <span class="n">false</span>,
       <span class="k">"preview"</span>: <span class="s">"오늘 방송은 9시에 켠니다!"</span>
     }
   ]

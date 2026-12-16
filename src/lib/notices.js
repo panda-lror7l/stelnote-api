@@ -1,6 +1,7 @@
 // 네이버 카페 멤버 게시판에서 최근 글을 모아 공지 형태로 정리합니다.
 import { MEMBERS, findMember } from "../data/members.js";
 import { USER_AGENT, cachedJson, fetchJson } from "./http.js";
+import { extractBroadcastInfo, extractBroadcastTime, isDayOffText } from "./broadcastTime.js";
 
 export const CAFE = {
   clubId: "29424353",
@@ -61,9 +62,9 @@ export function tagsFor(title) {
 
 const ZERO_WIDTH = /[\u200b\u200c\u200d\ufeff\u00ad]/g;
 
-/** 글 본문 HTML을 알림에 넣을 한 줄 평문으로 바꿉니다. */
-export function htmlToPreview(html, max = PREVIEW.length) {
-  const plain = decodeEntities(
+/** 글 본문 HTML을 공백만 정리한 한 줄 평문으로 바꿉니다(길이 제한 없음). */
+export function htmlToText(html) {
+  return decodeEntities(
     String(html || "")
       .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
       .replace(/<br\s*\/?>/gi, " ")
@@ -73,6 +74,11 @@ export function htmlToPreview(html, max = PREVIEW.length) {
     .replace(ZERO_WIDTH, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** 글 본문 HTML을 알림에 넣을 한 줄 평문으로 바꿉니다. */
+export function htmlToPreview(html, max = PREVIEW.length) {
+  const plain = htmlToText(html);
   if (plain.length <= max) return plain;
   return `${plain.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
 }
@@ -106,14 +112,19 @@ export async function fetchArticlePreview(
       const hit = await store.match(key);
       if (hit) {
         const saved = await hit.json();
-        return { preview: saved.preview || null, locked: Boolean(saved.locked) };
+        return {
+          preview: saved.preview || null,
+          locked: Boolean(saved.locked),
+          broadcastTime: saved.broadcastTime || null,
+          dayOff: Boolean(saved.dayOff),
+        };
       }
     } catch {
       // 깨진 캐시는 무시하고 새로 읽습니다.
     }
   }
 
-  let result = { preview: null, locked: false, cacheable: false };
+  let result = { preview: null, locked: false, broadcastTime: null, dayOff: false, cacheable: false };
   try {
     const response = await fetchImpl(CAFE.articleApi.replace("{articleId}", encodeURIComponent(articleId)), {
       headers: {
@@ -125,14 +136,29 @@ export async function fetchArticlePreview(
       signal: timeoutSignal(timeoutMs),
     });
     if (response.status === 401 || response.status === 403) {
-      result = { preview: null, locked: true, cacheable: true };
+      result = { preview: null, locked: true, broadcastTime: null, dayOff: false, cacheable: true };
     } else if (response.ok) {
       const data = await response.json();
       const article = data?.result?.article;
       if (article && article.isReadable !== false) {
-        result = { preview: htmlToPreview(article.contentHtml) || null, locked: false, cacheable: true };
+        // 시각·휴방은 180자에서 잘리기 전 본문 전체에서 찾습니다.
+        const full = htmlToText(article.contentHtml);
+        const info = extractBroadcastInfo(full);
+        result = {
+          preview: htmlToPreview(article.contentHtml) || null,
+          locked: false,
+          broadcastTime: info.broadcastTime,
+          dayOff: info.dayOff,
+          cacheable: true,
+        };
       } else {
-        result = { preview: null, locked: data?.result?.errorCode === "0004", cacheable: true };
+        result = {
+          preview: null,
+          locked: data?.result?.errorCode === "0004",
+          broadcastTime: null,
+          dayOff: false,
+          cacheable: true,
+        };
       }
     } else {
       console.error(`preview ${articleId} 응답 ${response.status}`);
@@ -140,20 +166,33 @@ export async function fetchArticlePreview(
   } catch (error) {
     // 타임아웃·네트워크 오류는 캐시하지 않고 다음 요청에서 다시 시도합니다.
     console.error(`preview ${articleId} 실패: ${String(error && error.message ? error.message : error)}`);
-    result = { preview: null, locked: false, cacheable: false };
+    result = { preview: null, locked: false, broadcastTime: null, dayOff: false, cacheable: false };
   }
 
   if (store && result.cacheable) {
-    const stored = new Response(JSON.stringify({ preview: result.preview, locked: result.locked }), {
-      headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` },
-    });
+    const stored = new Response(
+      JSON.stringify({
+        preview: result.preview,
+        locked: result.locked,
+        broadcastTime: result.broadcastTime,
+        dayOff: result.dayOff,
+      }),
+      {
+        headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` },
+      }
+    );
     try {
       await store.put(key, stored);
     } catch {
       // 캐시 저장 실패는 응답에 영향을 주지 않습니다.
     }
   }
-  return { preview: result.preview, locked: result.locked };
+  return {
+    preview: result.preview,
+    locked: result.locked,
+    broadcastTime: result.broadcastTime,
+    dayOff: result.dayOff,
+  };
 }
 
 /**
@@ -180,6 +219,9 @@ export async function attachPreviews(notices, { fetchImpl = fetch, max = PREVIEW
     if (!result) return notice;
     const next = { ...notice, preview: result.preview };
     if (result.preview == null && result.locked) next.previewLocked = true;
+    // 제목에 시각이 없으면 본문 전체에서 찾은 시각·휴방을 씁니다.
+    if (!next.broadcastTime && result.broadcastTime) next.broadcastTime = result.broadcastTime;
+    if (result.dayOff) next.dayOff = true;
     return next;
   });
 }
@@ -192,6 +234,7 @@ function toNotice(article, member) {
   const ms = Number(article.writeDateTimestamp) || null;
   const title = decodeEntities(article.subject || "").replace(/\s+/g, " ").trim();
   const tags = tagsFor(title);
+  const dayOff = isDayOffText(title) || tags.includes("휴방") || tags.includes("결방");
   return {
     id: String(article.articleId),
     memberId: member.id,
@@ -203,6 +246,8 @@ function toNotice(article, member) {
     timestampMs: ms,
     isImportant: tags.length > 0,
     tags,
+    broadcastTime: extractBroadcastTime(title),
+    dayOff,
   };
 }
 

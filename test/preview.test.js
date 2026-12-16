@@ -33,29 +33,61 @@ test("긴 본문은 180자에서 자르고 말줄임표를 붙인다", () => {
 
 test("공개 글은 본문 앞부분을, 회원 전용 글은 null 을 돌려준다", async () => {
   const publicId = "1167112";
+  const article = { contentHtml: "<p>오늘 방송은 9시에 켭니다</p>" };
   const fetchImpl = async (url) => {
     assert.match(url, /cafe-articleapi\/v2\.1\/cafes\/29424353\/articles\/1167112/);
-    return stubResponse(articlePayload({ contentHtml: "<p>오늘 방송은 9시에 켭니다</p>" }));
+    return stubResponse(articlePayload(article));
   };
   const open = await fetchArticlePreview(publicId, { fetchImpl });
-  assert.deepEqual(open, { preview: "오늘 방송은 9시에 켭니다", locked: false });
+  assert.deepEqual(open, { preview: "오늘 방송은 9시에 켭니다", locked: false, broadcastTime: "21:00", dayOff: false });
 
   const lockedFetch = async () => stubResponse(lockedArticlePayload(), { ok: false, status: 401 });
   const locked = await fetchArticlePreview("1167098", { fetchImpl: lockedFetch });
-  assert.deepEqual(locked, { preview: null, locked: true });
+  assert.deepEqual(locked, { preview: null, locked: true, broadcastTime: null, dayOff: false });
+});
+
+test("본문이 길어 미리보기에서 잘려도 뒤쪽의 방송 시각을 찾고 휴방도 읽는다", async () => {
+  const longHtml = `<p>${"가나다라마바사아자차카타파하 ".repeat(30)}</p><p>오늘은 휴방입니다</p>`;
+  const fetchImpl = async () => stubResponse(articlePayload({ contentHtml: longHtml }));
+  const result = await fetchArticlePreview("900", { fetchImpl });
+  assert.equal(result.preview.length, 180);
+  assert.equal(result.broadcastTime, null);
+  assert.equal(result.dayOff, true);
+
+  const lateTime = `<p>${"본문 ".repeat(100)}</p><p>저녁 8시 반에 방송 켤게요</p>`;
+  const timeResult = await fetchArticlePreview("901", {
+    fetchImpl: async () => stubResponse(articlePayload({ contentHtml: lateTime })),
+  });
+  assert.equal(timeResult.broadcastTime, "20:30");
+  assert.doesNotMatch(timeResult.preview, /저녁 8시 반/);
 });
 
 test("타임아웃·네트워크 오류·이상한 응답은 null 로 넘어간다", async () => {
   const boom = async () => {
     throw new Error("timeout");
   };
-  assert.deepEqual(await fetchArticlePreview("1", { fetchImpl: boom }), { preview: null, locked: false });
+  assert.deepEqual(await fetchArticlePreview("1", { fetchImpl: boom }), {
+    preview: null,
+    locked: false,
+    broadcastTime: null,
+    dayOff: false,
+  });
 
   const serverError = async () => stubResponse({}, { ok: false, status: 500 });
-  assert.deepEqual(await fetchArticlePreview("2", { fetchImpl: serverError }), { preview: null, locked: false });
+  assert.deepEqual(await fetchArticlePreview("2", { fetchImpl: serverError }), {
+    preview: null,
+    locked: false,
+    broadcastTime: null,
+    dayOff: false,
+  });
 
   const notReadable = async () => stubResponse(articlePayload({ isReadable: false }), { ok: true });
-  assert.deepEqual(await fetchArticlePreview("3", { fetchImpl: notReadable }), { preview: null, locked: false });
+  assert.deepEqual(await fetchArticlePreview("3", { fetchImpl: notReadable }), {
+    preview: null,
+    locked: false,
+    broadcastTime: null,
+    dayOff: false,
+  });
 });
 
 test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 않는다", async () => {
@@ -78,8 +110,18 @@ test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 �
       calls += 1;
       return stubResponse(articlePayload({ contentHtml: "<p>캐시 실험</p>" }));
     };
-    assert.deepEqual(await fetchArticlePreview("777", { fetchImpl }), { preview: "캐시 실험", locked: false });
-    assert.deepEqual(await fetchArticlePreview("777", { fetchImpl }), { preview: "캐시 실험", locked: false });
+    assert.deepEqual(await fetchArticlePreview("777", { fetchImpl }), {
+      preview: "캐시 실험",
+      locked: false,
+      broadcastTime: null,
+      dayOff: false,
+    });
+    assert.deepEqual(await fetchArticlePreview("777", { fetchImpl }), {
+      preview: "캐시 실험",
+      locked: false,
+      broadcastTime: null,
+      dayOff: false,
+    });
     assert.equal(calls, 1);
 
     // 실패는 캐시하지 않아 다음 요청에서 다시 시도합니다.
@@ -116,4 +158,26 @@ test("목록 앞쪽에만 preview 를 붙이고 회원 전용 글은 표시한�
   assert.equal("preview" in withPreviews[2], false);
   // 원본 목록은 건드리지 않습니다.
   assert.equal("preview" in notices[0], false);
+});
+
+test("본문에서 찾은 방송 시각·휴방을 공지에 합치고 제목 시각은 덮어쓰지 않는다", async () => {
+  const notices = [
+    { id: "1", title: "오늘 방송", broadcastTime: null, dayOff: false },
+    { id: "2", title: "오늘 21시 방송", broadcastTime: "21:00", dayOff: false },
+    { id: "3", title: "휴방", broadcastTime: null, dayOff: true },
+  ];
+  const fetchImpl = async (url) => {
+    if (url.includes("/articles/1")) {
+      return stubResponse(articlePayload({ contentHtml: "<p>오후 8시에 방송 켤게요</p>" }));
+    }
+    if (url.includes("/articles/2")) {
+      return stubResponse(articlePayload({ contentHtml: "<p>오후 10시에 방송 켤게요</p>" }));
+    }
+    return stubResponse(articlePayload({ contentHtml: "<p>오늘은 휴방입니다</p>" }));
+  };
+  const result = await attachPreviews(notices, { fetchImpl });
+  assert.equal(result[0].broadcastTime, "20:00");
+  assert.equal(result[1].broadcastTime, "21:00");
+  assert.equal(result[2].dayOff, true);
+  assert.equal(notices[0].broadcastTime, null, "원본은 그대로");
 });

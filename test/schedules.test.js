@@ -144,9 +144,9 @@ test("오늘 쓴 미리보기 없는 공지에만 멤버 이름으로 일정 힌
   const today = Date.parse("2026-12-16T16:32:00+09:00");
   const yesterday = Date.parse("2026-12-15T23:00:00+09:00");
   const notices = [
-    { id: "1", memberId: "lize", memberName: "아카네 리제", timestampMs: today, preview: null, previewLocked: true },
+    { id: "1", memberId: "lize", memberName: "아카네 리제", timestampMs: today, preview: null, previewLocked: true, broadcastTime: null },
     { id: "2", memberId: "rin", memberName: "아오쿠모 린", timestampMs: today, preview: "본문 있음" },
-    { id: "3", memberId: "tabi", memberName: "아라하시 타비", timestampMs: today, preview: null, previewLocked: true },
+    { id: "3", memberId: "tabi", memberName: "아라하시 타비", timestampMs: today, preview: null, previewLocked: true, broadcastTime: null },
     { id: "4", memberId: "lize", memberName: "아카네 리제", timestampMs: yesterday, preview: null, previewLocked: true },
     { id: "5", memberId: "hina", memberName: "시라유키 히나", timestampMs: today, preview: null, previewLocked: true },
   ];
@@ -164,8 +164,12 @@ test("오늘 쓴 미리보기 없는 공지에만 멤버 이름으로 일정 힌
   const result = await attachScheduleHints(notices, { now, fetchImpl });
   assert.equal(calls, 1);
   assert.equal(result[0].scheduleHint, "18:20 · 저챗 + 크랙 광고 방송 예정");
+  assert.equal(result[0].broadcastTime, "18:20", "일정에서 읽은 시각을 알림 제목에 쓸 수 있게 같이 담는다");
+  assert.equal(result[0].dayOff, undefined);
   assert.equal("scheduleHint" in result[1], false, "preview 가 있으면 붙이지 않는다");
   assert.equal(result[2].scheduleHint, "오늘 휴방");
+  assert.equal(result[2].broadcastTime, null);
+  assert.equal(result[2].dayOff, true);
   assert.equal("scheduleHint" in result[3], false, "어제 글에는 붙이지 않는다");
   assert.equal(result[4].scheduleHint, null, "일정이 없으면 null");
   // 원본은 건드리지 않는다.

@@ -92,6 +92,8 @@ test("공지 목록은 최신순으로 limit 만큼", async () => {
     assert.ok(data.notices[0].timestamp >= data.notices[1].timestamp);
     assert.equal(data.notices[0].preview, "오늘 휴방 공지 본문입니다");
     assert.equal(data.notices[0].previewLocked, undefined);
+    assert.equal(data.notices[0].broadcastTime, null);
+    assert.equal(data.notices[0].dayOff, true);
   } finally {
     restore();
   }
@@ -226,6 +228,7 @@ test("회원 전용 오늘 공지에는 StelLight 오늘 일정 힌트가 붙는
     assert.equal(data.notices[0].preview, null);
     assert.equal(data.notices[0].previewLocked, true);
     assert.equal(data.notices[0].scheduleHint, "18:20 · 저챗 + 크랙 광고 방송 예정");
+    assert.equal(data.notices[0].broadcastTime, "18:20");
   } finally {
     globalThis.fetch = original;
     Date.now = originalNow;

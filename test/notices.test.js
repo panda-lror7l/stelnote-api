@@ -89,6 +89,26 @@ test("멤버 게시판 글을 공지 형태로 바꾼다", async () => {
   );
 });
 
+test("제목에 적힌 방송 시각과 휴방을 공지에 담는다", async () => {
+  const member = findMember("tabi");
+  const fetchImpl = async () =>
+    stubResponse(
+      cafePayload([
+        article({ articleId: 2101, subject: "오늘 저녁 8시 반에 방송!", writeDateTimestamp: Date.parse("2026-12-16T12:00:00+09:00") }),
+        article({ articleId: 2102, subject: "오늘은 휴방입니다", writeDateTimestamp: Date.parse("2026-12-16T11:00:00+09:00") }),
+        article({ articleId: 2103, subject: "오늘은 아무래도", writeDateTimestamp: Date.parse("2026-12-16T10:00:00+09:00") }),
+      ])
+    );
+  const notices = await fetchMemberNotices(member, { fetchImpl });
+  const byId = Object.fromEntries(notices.map((notice) => [notice.id, notice]));
+  assert.equal(byId["2101"].broadcastTime, "20:30");
+  assert.equal(byId["2101"].dayOff, false);
+  assert.equal(byId["2102"].broadcastTime, null);
+  assert.equal(byId["2102"].dayOff, true);
+  assert.equal(byId["2103"].broadcastTime, null);
+  assert.equal(byId["2103"].dayOff, false);
+});
+
 test("공지가 없는 멤버는 외부 호출 없이 빈 배열", async () => {
   let called = 0;
   const notices = await fetchMemberNotices(findMember("gangji"), {

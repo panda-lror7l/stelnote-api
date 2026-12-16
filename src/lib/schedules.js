@@ -1,3 +1,5 @@
+import { extractBroadcastTime, isDayOffText } from "./broadcastTime.js";
+
 // StelLight(https://stellight.fans, MIT 라이선스) 공개 API에서 오늘(KST) 방송 일정을 읽어
 // 본문을 못 읽는 카페 공지에 곁들일 한 줄 힌트로 정리합니다.
 export const STELLIGHT = {
@@ -182,7 +184,17 @@ export async function attachScheduleHints(
   return list.map((notice) => {
     if (!targets.has(notice)) return notice;
     const items = schedules.get(String(notice.memberName || "").trim()) || [];
-    return { ...notice, scheduleHint: formatScheduleHint(items) };
+    const scheduleHint = formatScheduleHint(items);
+    const next = { ...notice, scheduleHint };
+    // 알림 제목 옆 표시에 쓰려고 일정 힌트에서도 시각·휴방을 읽습니다.
+    if (scheduleHint) {
+      if (!next.broadcastTime) {
+        const time = extractBroadcastTime(scheduleHint);
+        if (time) next.broadcastTime = time;
+      }
+      if (isDayOffText(scheduleHint)) next.dayOff = true;
+    }
+    return next;
   });
 }
 
