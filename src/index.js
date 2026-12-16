@@ -60,7 +60,8 @@ async function noticesPayload(url, forcedType) {
   const parsed = parseNoticeQuery(url.searchParams);
   if (parsed.error) return errorResponse(400, parsed.error.code, parsed.error.message);
 
-  const { notices, failed } = await collectNotices({});
+  // 전체 응답을 45초 캐시하므로 게시판별 캐시는 건너뜁니다(서브리퀘스트 한도).
+  const { notices, failed } = await collectNotices({ useCache: false });
   const filtered = filterNotices(notices, {
     memberId: parsed.member?.id,
     keyword: parsed.keyword,

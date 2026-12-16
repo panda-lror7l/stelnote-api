@@ -11,7 +11,7 @@ export const CAFE = {
 
 // 본문 미리보기는 응답 지연과 외부 호출을 아끼려고 앞쪽 몇 건만 읽습니다.
 export const PREVIEW = {
-  max: 10,
+  max: 8,
   length: 180,
   ttl: 600,
   timeoutMs: 2500,
@@ -134,9 +134,12 @@ export async function fetchArticlePreview(
       } else {
         result = { preview: null, locked: data?.result?.errorCode === "0004", cacheable: true };
       }
+    } else {
+      console.error(`preview ${articleId} 응답 ${response.status}`);
     }
-  } catch {
+  } catch (error) {
     // 타임아웃·네트워크 오류는 캐시하지 않고 다음 요청에서 다시 시도합니다.
+    console.error(`preview ${articleId} 실패: ${String(error && error.message ? error.message : error)}`);
     result = { preview: null, locked: false, cacheable: false };
   }
 

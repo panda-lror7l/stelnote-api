@@ -12,7 +12,7 @@
 
 | 경로 | 설명 |
 | --- | --- |
-| `GET /api/notices` | 15명 카페 게시판의 최근 글을 최신 순으로 |
+| `GET /api/notices` | 15명 카페 게시판의 최근 글을 최신 순으로 (공개 글은 `preview` 에 본문 앞부분, 회원 전용 글은 `null`) |
 | `GET /api/notices/important` | 중요 공지만 (`/api/notices?type=important` 와 같음) |
 | `GET /api/status` | 오늘 방송 상태 (`/api/live-status` 와 같음) |
 | `GET /api/live/chat-stats` | 지금 생방 중인 멤버의 분당 채팅 수·화력 지수 |
