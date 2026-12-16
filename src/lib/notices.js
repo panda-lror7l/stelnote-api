@@ -84,7 +84,8 @@ export function htmlToPreview(html, max = PREVIEW.length) {
 }
 
 function previewCacheKey(articleId) {
-  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview`);
+  // broadcastTime·dayOff 를 담기 전(v1)에 캐시된 응답을 피하려고 키를 올렸습니다.
+  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview-v2`);
 }
 
 function cacheStore() {
