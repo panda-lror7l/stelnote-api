@@ -6,6 +6,16 @@ export const CAFE = {
   clubId: "29424353",
   urlName: "tteokbokk1",
   listApi: "https://apis.naver.com/cafe-web/cafe2/ArticleListV2dot1.json",
+  articleApi: "https://apis.naver.com/cafe-web/cafe-articleapi/v2.1/cafes/29424353/articles/{articleId}?useCafeId=true&requestFrom=A",
+};
+
+// 본문 미리보기는 응답 지연과 외부 호출을 아끼려고 앞쪽 몇 건만 읽습니다.
+export const PREVIEW = {
+  max: 10,
+  length: 180,
+  ttl: 600,
+  timeoutMs: 2500,
+  concurrency: 5,
 };
 
 // 제목에 자주 나오는 표현을 표준 태그로 묶습니다. 오타 표기도 같이 잡습니다.
@@ -47,6 +57,128 @@ export function tagsFor(title) {
     if (rule.words.some((word) => text.includes(word.toLowerCase()))) tags.push(rule.tag);
   }
   return tags;
+}
+
+const ZERO_WIDTH = /[\u200b\u200c\u200d\ufeff\u00ad]/g;
+
+/** 글 본문 HTML을 알림에 넣을 한 줄 평문으로 바꿉니다. */
+export function htmlToPreview(html, max = PREVIEW.length) {
+  const plain = decodeEntities(
+    String(html || "")
+      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/gi, " ")
+      .replace(/<[^>]*>/g, "")
+  )
+    .replace(ZERO_WIDTH, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (plain.length <= max) return plain;
+  return `${plain.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+}
+
+function previewCacheKey(articleId) {
+  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview`);
+}
+
+function cacheStore() {
+  return typeof caches !== "undefined" && caches.default ? caches.default : null;
+}
+
+function timeoutSignal(ms) {
+  const builder = globalThis.AbortSignal;
+  if (!builder || typeof builder.timeout !== "function") return undefined;
+  return builder.timeout(ms);
+}
+
+/**
+ * 글 한 건의 본문 미리보기. 공개 글이면 평문 앞부분, 회원 전용 글이면 null 입니다.
+ * 어떤 이유로 실패해도 예외를 던지지 않습니다 — 목록 응답이 깨지지 않게 하려는 것입니다.
+ */
+export async function fetchArticlePreview(
+  articleId,
+  { fetchImpl = fetch, ttl = PREVIEW.ttl, timeoutMs = PREVIEW.timeoutMs } = {}
+) {
+  const store = cacheStore();
+  const key = previewCacheKey(articleId);
+  if (store) {
+    try {
+      const hit = await store.match(key);
+      if (hit) {
+        const saved = await hit.json();
+        return { preview: saved.preview || null, locked: Boolean(saved.locked) };
+      }
+    } catch {
+      // 깨진 캐시는 무시하고 새로 읽습니다.
+    }
+  }
+
+  let result = { preview: null, locked: false, cacheable: false };
+  try {
+    const response = await fetchImpl(CAFE.articleApi.replace("{articleId}", encodeURIComponent(articleId)), {
+      headers: {
+        accept: "application/json",
+        "accept-language": "ko-KR,ko;q=0.9",
+        "user-agent": "Mozilla/5.0",
+        referer: "https://cafe.naver.com/",
+      },
+      signal: timeoutSignal(timeoutMs),
+    });
+    if (response.status === 401 || response.status === 403) {
+      result = { preview: null, locked: true, cacheable: true };
+    } else if (response.ok) {
+      const data = await response.json();
+      const article = data?.result?.article;
+      if (article && article.isReadable !== false) {
+        result = { preview: htmlToPreview(article.contentHtml) || null, locked: false, cacheable: true };
+      } else {
+        result = { preview: null, locked: data?.result?.errorCode === "0004", cacheable: true };
+      }
+    }
+  } catch {
+    // 타임아웃·네트워크 오류는 캐시하지 않고 다음 요청에서 다시 시도합니다.
+    result = { preview: null, locked: false, cacheable: false };
+  }
+
+  if (store && result.cacheable) {
+    const stored = new Response(JSON.stringify({ preview: result.preview, locked: result.locked }), {
+      headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` },
+    });
+    try {
+      await store.put(key, stored);
+    } catch {
+      // 캐시 저장 실패는 응답에 영향을 주지 않습니다.
+    }
+  }
+  return { preview: result.preview, locked: result.locked };
+}
+
+/**
+ * 목록 앞쪽 몇 건에 preview 를 붙입니다. 범위 밖 글은 필드를 그대로 둡니다.
+ * 회원 전용 글은 preview: null + previewLocked: true 로 알려 줍니다.
+ */
+export async function attachPreviews(notices, { fetchImpl = fetch, max = PREVIEW.max, concurrency = PREVIEW.concurrency, ...options } = {}) {
+  const list = Array.isArray(notices) ? notices : [];
+  const targets = list.slice(0, Math.max(0, max));
+  const previews = new Map();
+
+  for (let i = 0; i < targets.length; i += concurrency) {
+    const chunk = targets.slice(i, i + concurrency);
+    await Promise.all(
+      chunk.map(async (notice) => {
+        const result = await fetchArticlePreview(notice.id, { fetchImpl, ...options });
+        previews.set(notice.id, result);
+      })
+    );
+  }
+
+  return list.map((notice) => {
+    const result = previews.get(notice.id);
+    if (!result) return notice;
+    const next = { ...notice, preview: result.preview };
+    if (result.preview == null && result.locked) next.previewLocked = true;
+    return next;
+  });
 }
 
 export function isUrgent(notice) {

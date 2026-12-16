@@ -1,6 +1,6 @@
 import { MEMBERS, findMember } from "./data/members.js";
 import { ALL_SONGS, parseSongQuery, recentSongs } from "./lib/songs.js";
-import { collectNotices, filterNotices, parseNoticeQuery } from "./lib/notices.js";
+import { collectNotices, filterNotices, parseNoticeQuery, attachPreviews } from "./lib/notices.js";
 import { buildStatus } from "./lib/status.js";
 import { loadLiveStats, selectMember } from "./lib/livestats.js";
 import { renderGuide } from "./lib/guide.js";
@@ -43,7 +43,7 @@ function indexPayload(origin) {
     members: MEMBERS.length,
     songs: ALL_SONGS.length,
     endpoints: [
-      { path: "/api/notices", description: "멤버 카페 공지 통합 (member, limit, keyword, type)" },
+      { path: "/api/notices", description: "멤버 카페 공지 통합 (member, limit, keyword, type) — 공개 글은 preview 에 본문 앞부분" },
       { path: "/api/notices/important", description: "중요 공지 (같은 파라미터)" },
       { path: "/api/status", alias: "/api/live-status", description: "오늘 방송 상태 (LIVE·ENDED_TODAY·DAY_OFF·OFF_AIR_NOTICE·STANDBY)" },
       { path: "/api/songs", alias: "/api/music/recent", description: "곡 목록 (member, type, limit)" },
@@ -67,6 +67,9 @@ async function noticesPayload(url, forcedType) {
     type: forcedType || parsed.type,
   });
 
+  const page = filtered.slice(0, parsed.limit);
+  const withPreviews = await attachPreviews(page);
+
   return {
     ok: true,
     count: Math.min(filtered.length, parsed.limit),
@@ -75,7 +78,7 @@ async function noticesPayload(url, forcedType) {
     member: parsed.member?.id || null,
     type: forcedType || parsed.type || null,
     failedMembers: failed,
-    notices: filtered.slice(0, parsed.limit),
+    notices: withPreviews,
   };
 }
 

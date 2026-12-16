@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import worker from "../src/index.js";
-import { article, cafePayload, stubResponse } from "./helpers.js";
+import { article, articlePayload, cafePayload, stubResponse } from "./helpers.js";
 
 const ORIGIN = "https://stelnote-api.stelnote.workers.dev";
 const nowMs = Date.parse("2026-12-13T22:00:00+09:00");
@@ -19,6 +19,9 @@ function installFetch() {
     }
     if (text.includes("/videos?")) {
       return stubResponse({ code: 200, content: { data: [] } });
+    }
+    if (text.includes("cafe-articleapi")) {
+      return stubResponse(articlePayload({ contentHtml: "<p>\u200b</p><p>오늘 휴방 공지 본문입니다</p>" }));
     }
     if (text.includes("ArticleListV2dot1")) {
       const menu = Number(new URL(text).searchParams.get("search.menuid")) || 0;
@@ -87,6 +90,8 @@ test("공지 목록은 최신순으로 limit 만큼", async () => {
     assert.equal(data.notices.length, 3);
     assert.equal(data.count, 3);
     assert.ok(data.notices[0].timestamp >= data.notices[1].timestamp);
+    assert.equal(data.notices[0].preview, "오늘 휴방 공지 본문입니다");
+    assert.equal(data.notices[0].previewLocked, undefined);
   } finally {
     restore();
   }

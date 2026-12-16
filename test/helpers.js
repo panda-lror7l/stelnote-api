@@ -63,3 +63,13 @@ export function replay(overrides = {}) {
     ...overrides,
   };
 }
+
+/** 카페 글 본문 API 응답. 공개 글 모양입니다. */
+export function articlePayload({ contentHtml = "<p>안녕하세요</p>", isReadable = true } = {}) {
+  return { result: { article: { id: 1000, subject: "제목", contentHtml, isReadable } } };
+}
+
+/** 회원 전용 글 응답(로그인 필요). */
+export function lockedArticlePayload() {
+  return { result: { errorCode: "0004", reason: "로그인하지 않았습니다.", message: "errorCode: 0004, message: 로그인 하지 않음" } };
+}
