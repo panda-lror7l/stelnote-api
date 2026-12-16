@@ -1,6 +1,7 @@
 import { MEMBERS, findMember } from "./data/members.js";
 import { ALL_SONGS, parseSongQuery, recentSongs } from "./lib/songs.js";
 import { collectNotices, filterNotices, parseNoticeQuery, attachPreviews } from "./lib/notices.js";
+import { attachScheduleHints } from "./lib/schedules.js";
 import { buildStatus } from "./lib/status.js";
 import { loadLiveStats, selectMember } from "./lib/livestats.js";
 import { renderGuide } from "./lib/guide.js";
@@ -70,6 +71,7 @@ async function noticesPayload(url, forcedType) {
 
   const page = filtered.slice(0, parsed.limit);
   const withPreviews = await attachPreviews(page);
+  const noticesWithHints = await attachScheduleHints(withPreviews);
 
   return {
     ok: true,
@@ -79,7 +81,7 @@ async function noticesPayload(url, forcedType) {
     member: parsed.member?.id || null,
     type: forcedType || parsed.type || null,
     failedMembers: failed,
-    notices: withPreviews,
+    notices: noticesWithHints,
   };
 }
 

@@ -173,3 +173,62 @@ test("OPTIONS 는 CORS 로 답하고 POST 는 405", async () => {
   const post = await call("/api/status", { method: "POST" });
   assert.equal(post.status, 405);
 });
+
+test("회원 전용 오늘 공지에는 StelLight 오늘 일정 힌트가 붙는다", async () => {
+  const original = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalConsoleError = console.error;
+  const now = Date.parse("2026-12-16T17:00:00+09:00");
+  Date.now = () => now;
+  console.error = () => {};
+  globalThis.fetch = async (url) => {
+    const text = String(url);
+    if (text.includes("stellight.fans/api/v1/schedules")) {
+      return stubResponse({
+        content: [
+          {
+            id: 16606,
+            isFixedTime: true,
+            remark: "",
+            startDateTime: "2026-12-16T18:20:00",
+            stellarId: 5,
+            stellarNameKor: "아카네 리제",
+            title: "저챗 + 크랙 광고 방송 예정",
+          },
+        ],
+      });
+    }
+    if (text.includes("cafe-articleapi")) {
+      return stubResponse({ result: { errorCode: "0004" } }, { ok: false, status: 401 });
+    }
+    if (text.includes("ArticleListV2dot1")) {
+      const menu = Number(new URL(text).searchParams.get("search.menuid")) || 0;
+      const list =
+        menu === 151
+          ? [
+              article({
+                articleId: 1167098,
+                menuId: 151,
+                subject: "오노ㅜ은",
+                writeDateTimestamp: Date.parse("2026-12-16T16:32:00+09:00"),
+              }),
+            ]
+          : [];
+      return stubResponse(cafePayload(list));
+    }
+    throw new Error(`unexpected fetch ${text}`);
+  };
+  try {
+    const response = await call("/api/notices?limit=5");
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.notices.length, 1);
+    assert.equal(data.notices[0].preview, null);
+    assert.equal(data.notices[0].previewLocked, true);
+    assert.equal(data.notices[0].scheduleHint, "18:20 · 저챗 + 크랙 광고 방송 예정");
+  } finally {
+    globalThis.fetch = original;
+    Date.now = originalNow;
+    console.error = originalConsoleError;
+  }
+});
