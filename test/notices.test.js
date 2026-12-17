@@ -99,14 +99,33 @@ test("제목에 적힌 방송 시각과 휴방을 공지에 담는다", async ()
         article({ articleId: 2103, subject: "오늘은 아무래도", writeDateTimestamp: Date.parse("2026-12-16T10:00:00+09:00") }),
       ])
     );
-  const notices = await fetchMemberNotices(member, { fetchImpl });
+  const notices = await fetchMemberNotices(member, { fetchImpl, now: Date.parse("2026-12-16T12:00:00+09:00") });
   const byId = Object.fromEntries(notices.map((notice) => [notice.id, notice]));
   assert.equal(byId["2101"].broadcastTime, "20:30");
   assert.equal(byId["2101"].dayOff, false);
+  assert.equal(byId["2101"].dayOffLabel, null);
   assert.equal(byId["2102"].broadcastTime, null);
   assert.equal(byId["2102"].dayOff, true);
+  assert.equal(byId["2102"].dayOffLabel, "오늘 휴방");
   assert.equal(byId["2103"].broadcastTime, null);
   assert.equal(byId["2103"].dayOff, false);
+  assert.equal(byId["2103"].dayOffLabel, null);
+});
+
+test("제목에 날짜가 붙은 휴방은 오늘이 아니면 dayOff 를 false 로 둔다", async () => {
+  const member = findMember("tabi");
+  const fetchImpl = async () =>
+    stubResponse(
+      cafePayload([
+        article({ articleId: 2201, subject: "12/18 휴방", writeDateTimestamp: Date.parse("2026-12-17T10:00:00+09:00") }),
+      ])
+    );
+  const notices = await fetchMemberNotices(member, {
+    fetchImpl,
+    now: Date.parse("2026-12-17T10:20:00+09:00"),
+  });
+  assert.equal(notices[0].dayOff, false);
+  assert.equal(notices[0].dayOffLabel, "12/18 휴방");
 });
 
 test("공지가 없는 멤버는 외부 호출 없이 빈 배열", async () => {

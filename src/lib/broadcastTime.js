@@ -14,6 +14,26 @@ const KOREAN_TIME = new RegExp(
 const COLON_TIME = new RegExp(`${MERIDIEM}?\\s*(?<![\\d:])(\\d{1,2}):(\\d{2})(?!\\d)`, "g");
 
 const DAY_OFF = /휴방|휴뱅|류방|결방|쉬어\s*(?:가|갑|갈|려|요)|쉬는\s*날|쉽니다|쉴게요|쉬어요/;
+const DAY_OFF_GLOBAL = new RegExp(DAY_OFF.source, "g");
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KST_MS = 9 * 60 * 60 * 1000;
+
+const WEEKDAY = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
+const WEEK_PREFIX = { "이번": 0, "다음": 1, "다다음": 2 };
+
+// 날짜 토큰: "내일", "오늘", "12월 18일~20일", "12/18", "18~20일", "금요일", "다음 주 월요일", "주말"
+const DATE_TOKEN = new RegExp(
+  [
+    "(?<rel>내일\\s*모레|내일모레|오늘|내일|모레|글피)",
+    "(?<mdKor>\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일?(?:\\s*[~\\-–]\\s*(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일?)?)",
+    "(?<mdSlash>\\d{1,2}\\s*/\\s*\\d{1,2}(?:\\s*[~\\-–]\\s*(?:\\d{1,2}\\s*/\\s*)?\\d{1,2})?)",
+    "(?<dayRange>\\d{1,2}\\s*일?(?:\\s*[~\\-–]\\s*\\d{1,2}\\s*)?일)",
+    "(?<weekday>(?:(?:이번|다음|다다음)\\s*주\\s*)?(?:월|화|수|목|금|토|일)\\s*(?:요일|욜)(?:\\s*[~\\-–]\\s*(?:월|화|수|목|금|토|일)\\s*(?:요일|욜))?)",
+    "(?<weekend>(?:(?:이번|다음|다다음)\\s*주\\s*)?주말)",
+  ].join("|"),
+  "g"
+);
 
 function toClock(meridiem, rawHour, hour, minute) {
   if (!Number.isInteger(hour) || !Number.isInteger(minute)) return null;
@@ -69,7 +89,256 @@ export function isDayOffText(text) {
   return DAY_OFF.test(String(text || ""));
 }
 
-/** 글 하나에서 시각과 휴방 여부를 함께 읽습니다. */
-export function extractBroadcastInfo(text) {
-  return { broadcastTime: extractBroadcastTime(text), dayOff: isDayOffText(text) };
+function ordinal(year, month, day) {
+  return Math.floor(Date.UTC(year, month - 1, day) / DAY_MS);
+}
+
+function kstToday(nowMs) {
+  const d = new Date(Number(nowMs) + KST_MS);
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    dow: d.getUTCDay(),
+    ord: Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / DAY_MS),
+  };
+}
+
+function pickRange(candidates, todayOrd) {
+  const inside = candidates.find((range) => todayOrd >= range.start && todayOrd <= range.end);
+  if (inside) return inside;
+  let best = candidates[0];
+  let bestDistance = Infinity;
+  for (const range of candidates) {
+    const distance = Math.min(Math.abs(range.start - todayOrd), Math.abs(range.end - todayOrd));
+    if (distance < bestDistance) {
+      best = range;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function normalizeRange(month, startDay, endMonth, endDay) {
+  let em = endMonth == null ? month : endMonth;
+  if (endDay != null && em === month && endDay < startDay) em = month + 1;
+  else if (endDay != null && em < month) em = em + 12;
+  return { sm: month, em };
+}
+
+function buildRangeCandidates(today, sm, sd, em, ed) {
+  const candidates = [];
+  for (const yearOffset of [-1, 0, 1]) {
+    const year = today.year + yearOffset;
+    const start = ordinal(year, sm, sd);
+    const end = ed == null ? start : ordinal(year, em, ed);
+    candidates.push({ start, end: Math.max(start, end) });
+  }
+  return candidates;
+}
+
+function parseDateToken(match, today, followingText) {
+  const groups = match.groups || {};
+  const raw = match[0].trim();
+
+  if (groups.rel) {
+    const rel = raw.replace(/\s+/g, "");
+    const offset = rel === "오늘" ? 0 : rel === "내일" ? 1 : rel === "모레" || rel === "내일모레" ? 2 : rel === "글피" ? 3 : 0;
+    const target = today.ord + offset;
+    return { label: rel, isToday: target === today.ord };
+  }
+
+  if (groups.dayRange && /^\s*(?:동안|간|차|째)/.test(followingText)) return null;
+
+  if (groups.mdKor) {
+    const parsed = raw
+      .replace(/\s+/g, " ")
+      .match(/^(\d{1,2})\s*월\s*(\d{1,2})\s*일?(?:\s*[~\-–]\s*(?:(\d{1,2})\s*월\s*)?(\d{1,2})\s*일?)?$/);
+    if (!parsed) return null;
+    const month = Number(parsed[1]);
+    const startDay = Number(parsed[2]);
+    const endMonthRaw = parsed[3] ? Number(parsed[3]) : month;
+    const endDay = parsed[4] !== undefined ? Number(parsed[4]) : null;
+    if (month < 1 || month > 12 || startDay < 1 || startDay > 31) return null;
+    if (endDay !== null && (endMonthRaw < 1 || endMonthRaw > 12 || endDay < 1 || endDay > 31)) return null;
+    const { sm, em } = normalizeRange(month, startDay, endMonthRaw, endDay);
+    const range = pickRange(buildRangeCandidates(today, sm, startDay, em, endDay), today.ord);
+    const isToday = today.ord >= range.start && today.ord <= range.end;
+    let label;
+    if (endDay === null) label = `${month}월 ${startDay}일`;
+    else if (endMonthRaw === month) label = `${month}월 ${startDay}~${endDay}일`;
+    else label = `${month}월 ${startDay}일~${endMonthRaw}월 ${endDay}일`;
+    return { label, isToday };
+  }
+
+  if (groups.mdSlash) {
+    const parsed = raw
+      .replace(/\s+/g, "")
+      .match(/^(\d{1,2})\/(\d{1,2})(?:[~\-–](?:(\d{1,2})\/)?(\d{1,2}))?$/);
+    if (!parsed) return null;
+    const month = Number(parsed[1]);
+    const startDay = Number(parsed[2]);
+    const endMonthRaw = parsed[3] ? Number(parsed[3]) : month;
+    const endDay = parsed[4] !== undefined ? Number(parsed[4]) : null;
+    if (month < 1 || month > 12 || startDay < 1 || startDay > 31) return null;
+    if (endDay !== null && (endMonthRaw < 1 || endMonthRaw > 12 || endDay < 1 || endDay > 31)) return null;
+    const { sm, em } = normalizeRange(month, startDay, endMonthRaw, endDay);
+    const range = pickRange(buildRangeCandidates(today, sm, startDay, em, endDay), today.ord);
+    const isToday = today.ord >= range.start && today.ord <= range.end;
+    let label;
+    if (endDay === null) label = `${month}/${startDay}`;
+    else if (endMonthRaw !== month) label = `${month}/${startDay}~${endMonthRaw}/${endDay}`;
+    else label = `${month}/${startDay}~${endDay}`;
+    return { label, isToday };
+  }
+
+  if (groups.dayRange) {
+    const parsed = raw.replace(/\s+/g, "").match(/^(\d{1,2})일?(?:[~\-–](\d{1,2}))?일$/);
+    if (!parsed) return null;
+    const startDay = Number(parsed[1]);
+    const endDay = parsed[2] !== undefined ? Number(parsed[2]) : null;
+    if (startDay < 1 || startDay > 31) return null;
+    if (endDay !== null && (endDay < 1 || endDay > 31)) return null;
+    const candidates = [];
+    for (const monthOffset of [-1, 0, 1]) {
+      const month = today.month + monthOffset;
+      const { sm, em } = normalizeRange(month, startDay, month, endDay);
+      const start = ordinal(today.year, sm, startDay);
+      const end = endDay === null ? start : ordinal(today.year, em, endDay);
+      candidates.push({ start, end: Math.max(start, end) });
+    }
+    const range = pickRange(candidates, today.ord);
+    const isToday = today.ord >= range.start && today.ord <= range.end;
+    const label = endDay === null ? `${startDay}일` : `${startDay}~${endDay}일`;
+    return { label, isToday };
+  }
+
+  if (groups.weekday) {
+    const compact = raw.replace(/\s+/g, " ");
+    const m = compact.match(
+      /^(?:(이번|다음|다다음)\s*주\s*)?(월|화|수|목|금|토|일)\s*(?:요일|욜)(?:\s*[~\-–]\s*(월|화|수|목|금|토|일)\s*(?:요일|욜))?$/
+    );
+    if (!m) return null;
+    const prefix = m[1] || null;
+    const startChar = m[2];
+    const endChar = m[3] || null;
+    const startDow = WEEKDAY[startChar];
+    const daysSinceMon = (today.dow + 6) % 7;
+    const weekStart = today.ord - daysSinceMon;
+    let start;
+    let end;
+    if (prefix) {
+      const weekOffset = WEEK_PREFIX[prefix] ?? 0;
+      start = weekStart + weekOffset * 7 + ((startDow + 6) % 7);
+      if (endChar) end = weekStart + weekOffset * 7 + ((WEEKDAY[endChar] + 6) % 7);
+      else end = start;
+      if (end < start) end += 7;
+    } else if (endChar) {
+      start = weekStart + ((startDow + 6) % 7);
+      end = weekStart + ((WEEKDAY[endChar] + 6) % 7);
+      if (end < start) end += 7;
+    } else {
+      const ahead = (startDow - today.dow + 7) % 7;
+      start = today.ord + ahead;
+      end = start;
+    }
+    const isToday = today.ord >= start && today.ord <= end;
+    const label = `${prefix ? `${prefix} 주 ` : ""}${startChar}${endChar ? `~${endChar}` : ""}요일`;
+    return { label, isToday };
+  }
+
+  if (groups.weekend) {
+    const m = raw.replace(/\s+/g, " ").match(/^(?:(이번|다음|다다음)\s*주\s*)?주말$/);
+    if (!m) return null;
+    const prefix = m[1] || null;
+    const daysSinceMon = (today.dow + 6) % 7;
+    const weekStart = today.ord - daysSinceMon;
+    const weekOffset = prefix ? WEEK_PREFIX[prefix] ?? 0 : 0;
+    const start = weekStart + weekOffset * 7 + 5; // 토요일
+    const end = start + 1; // 일요일
+    const isToday = today.ord >= start && today.ord <= end;
+    const label = `${prefix ? `${prefix} 주 ` : ""}주말`;
+    return { label, isToday };
+  }
+
+  return null;
+}
+
+function afterLastBreak(text) {
+  for (let i = text.length - 1; i >= 0; i--) {
+    if (".!?。\n".includes(text[i])) return text.slice(i + 1);
+  }
+  return text;
+}
+
+function beforeFirstBreak(text) {
+  const match = text.match(/[.!?。\n]/);
+  return match ? text.slice(0, match.index) : text;
+}
+
+function dateTokensIn(segment, today) {
+  const tokens = [];
+  DATE_TOKEN.lastIndex = 0;
+  let match;
+  while ((match = DATE_TOKEN.exec(segment))) {
+    if (!match[0].length) {
+      DATE_TOKEN.lastIndex += 1;
+      continue;
+    }
+    const following = segment.slice(match.index + match[0].length);
+    const token = parseDateToken(match, today, following);
+    if (token) tokens.push({ ...token, index: match.index });
+  }
+  return tokens;
+}
+
+function collectDayOffMentions(text, nowMs) {
+  const value = String(text || "");
+  if (!value) return [];
+  const today = kstToday(nowMs);
+  const mentions = [];
+  DAY_OFF_GLOBAL.lastIndex = 0;
+  let match;
+  while ((match = DAY_OFF_GLOBAL.exec(value))) {
+    if (!match[0].length) {
+      DAY_OFF_GLOBAL.lastIndex += 1;
+      continue;
+    }
+    const start = match.index;
+    const end = start + match[0].length;
+    const before = afterLastBreak(value.slice(Math.max(0, start - 48), start));
+    let tokens = dateTokensIn(before, today);
+    let token = tokens.length ? tokens[tokens.length - 1] : null;
+    if (!token) {
+      const after = beforeFirstBreak(value.slice(end, end + 28));
+      tokens = dateTokensIn(after, today);
+      token = tokens.length ? tokens[0] : null;
+    }
+    const suffix = /결방/.test(match[0]) ? "결방" : "휴방";
+    if (token) {
+      mentions.push({ isToday: token.isToday, label: `${token.label} ${suffix}` });
+    } else {
+      mentions.push({ isToday: true, label: `오늘 ${suffix}` });
+    }
+  }
+  return mentions;
+}
+
+/** 글의 휴방·결방 표현이 오늘인지, 아니면 어떤 날짜를 말하는지 읽습니다. */
+export function extractDayOffInfo(text, { now = Date.now() } = {}) {
+  const mentions = collectDayOffMentions(text, now);
+  if (!mentions.length) return { dayOff: false, dayOffLabel: null };
+  const todayMention = mentions.find((mention) => mention.isToday);
+  if (todayMention) return { dayOff: true, dayOffLabel: todayMention.label };
+  return { dayOff: false, dayOffLabel: mentions[0].label };
+}
+
+/** 글 하나에서 시각과 휴방 여부·휴방 날짜를 함께 읽습니다. */
+export function extractBroadcastInfo(text, { now = Date.now() } = {}) {
+  const dayOff = extractDayOffInfo(text, { now });
+  return {
+    broadcastTime: extractBroadcastTime(text),
+    dayOff: dayOff.dayOff,
+    dayOffLabel: dayOff.dayOffLabel,
+  };
 }

@@ -1,7 +1,7 @@
 // 네이버 카페 멤버 게시판에서 최근 글을 모아 공지 형태로 정리합니다.
 import { MEMBERS, findMember } from "../data/members.js";
 import { USER_AGENT, cachedJson, fetchJson } from "./http.js";
-import { extractBroadcastInfo, extractBroadcastTime, isDayOffText } from "./broadcastTime.js";
+import { extractBroadcastInfo } from "./broadcastTime.js";
 
 export const CAFE = {
   clubId: "29424353",
@@ -84,8 +84,8 @@ export function htmlToPreview(html, max = PREVIEW.length) {
 }
 
 function previewCacheKey(articleId) {
-  // broadcastTime·dayOff 를 담기 전(v1)에 캐시된 응답을 피하려고 키를 올렸습니다.
-  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview-v2`);
+  // dayOffLabel 을 담기 전(v2)에 캐시된 응답을 피하려고 키를 올렸습니다.
+  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview-v3`);
 }
 
 function cacheStore() {
@@ -104,7 +104,7 @@ function timeoutSignal(ms) {
  */
 export async function fetchArticlePreview(
   articleId,
-  { fetchImpl = fetch, ttl = PREVIEW.ttl, timeoutMs = PREVIEW.timeoutMs } = {}
+  { fetchImpl = fetch, ttl = PREVIEW.ttl, timeoutMs = PREVIEW.timeoutMs, now = Date.now() } = {}
 ) {
   const store = cacheStore();
   const key = previewCacheKey(articleId);
@@ -118,6 +118,7 @@ export async function fetchArticlePreview(
           locked: Boolean(saved.locked),
           broadcastTime: saved.broadcastTime || null,
           dayOff: Boolean(saved.dayOff),
+          dayOffLabel: saved.dayOffLabel || null,
         };
       }
     } catch {
@@ -125,7 +126,14 @@ export async function fetchArticlePreview(
     }
   }
 
-  let result = { preview: null, locked: false, broadcastTime: null, dayOff: false, cacheable: false };
+  let result = {
+    preview: null,
+    locked: false,
+    broadcastTime: null,
+    dayOff: false,
+    dayOffLabel: null,
+    cacheable: false,
+  };
   try {
     const response = await fetchImpl(CAFE.articleApi.replace("{articleId}", encodeURIComponent(articleId)), {
       headers: {
@@ -137,19 +145,27 @@ export async function fetchArticlePreview(
       signal: timeoutSignal(timeoutMs),
     });
     if (response.status === 401 || response.status === 403) {
-      result = { preview: null, locked: true, broadcastTime: null, dayOff: false, cacheable: true };
+      result = {
+        preview: null,
+        locked: true,
+        broadcastTime: null,
+        dayOff: false,
+        dayOffLabel: null,
+        cacheable: true,
+      };
     } else if (response.ok) {
       const data = await response.json();
       const article = data?.result?.article;
       if (article && article.isReadable !== false) {
         // 시각·휴방은 180자에서 잘리기 전 본문 전체에서 찾습니다.
         const full = htmlToText(article.contentHtml);
-        const info = extractBroadcastInfo(full);
+        const info = extractBroadcastInfo(full, { now });
         result = {
           preview: htmlToPreview(article.contentHtml) || null,
           locked: false,
           broadcastTime: info.broadcastTime,
           dayOff: info.dayOff,
+          dayOffLabel: info.dayOffLabel,
           cacheable: true,
         };
       } else {
@@ -158,6 +174,7 @@ export async function fetchArticlePreview(
           locked: data?.result?.errorCode === "0004",
           broadcastTime: null,
           dayOff: false,
+          dayOffLabel: null,
           cacheable: true,
         };
       }
@@ -167,7 +184,14 @@ export async function fetchArticlePreview(
   } catch (error) {
     // 타임아웃·네트워크 오류는 캐시하지 않고 다음 요청에서 다시 시도합니다.
     console.error(`preview ${articleId} 실패: ${String(error && error.message ? error.message : error)}`);
-    result = { preview: null, locked: false, broadcastTime: null, dayOff: false, cacheable: false };
+    result = {
+      preview: null,
+      locked: false,
+      broadcastTime: null,
+      dayOff: false,
+      dayOffLabel: null,
+      cacheable: false,
+    };
   }
 
   if (store && result.cacheable) {
@@ -177,6 +201,7 @@ export async function fetchArticlePreview(
         locked: result.locked,
         broadcastTime: result.broadcastTime,
         dayOff: result.dayOff,
+        dayOffLabel: result.dayOffLabel,
       }),
       {
         headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` },
@@ -193,6 +218,7 @@ export async function fetchArticlePreview(
     locked: result.locked,
     broadcastTime: result.broadcastTime,
     dayOff: result.dayOff,
+    dayOffLabel: result.dayOffLabel,
   };
 }
 
@@ -220,9 +246,16 @@ export async function attachPreviews(notices, { fetchImpl = fetch, max = PREVIEW
     if (!result) return notice;
     const next = { ...notice, preview: result.preview };
     if (result.preview == null && result.locked) next.previewLocked = true;
-    // 제목에 시각이 없으면 본문 전체에서 찾은 시각·휴방을 씁니다.
+    // 제목에 시각이 없으면 본문 전체에서 찾은 시각을 씁니다.
     if (!next.broadcastTime && result.broadcastTime) next.broadcastTime = result.broadcastTime;
-    if (result.dayOff) next.dayOff = true;
+    // 오늘 휴방인 쪽을 우선하고, 아니면 제목·본문에서 찾은 휴방 날짜를 남깁니다.
+    if (!next.dayOff && result.dayOff) {
+      next.dayOff = true;
+      next.dayOffLabel = result.dayOffLabel || next.dayOffLabel || null;
+    } else {
+      next.dayOff = Boolean(next.dayOff);
+      next.dayOffLabel = next.dayOffLabel || result.dayOffLabel || null;
+    }
     return next;
   });
 }
@@ -231,11 +264,11 @@ export function isUrgent(notice) {
   return Array.isArray(notice.tags) && notice.tags.some((tag) => URGENT_TAGS.includes(tag));
 }
 
-function toNotice(article, member) {
+function toNotice(article, member, { now = Date.now() } = {}) {
   const ms = Number(article.writeDateTimestamp) || null;
   const title = decodeEntities(article.subject || "").replace(/\s+/g, " ").trim();
   const tags = tagsFor(title);
-  const dayOff = isDayOffText(title) || tags.includes("휴방") || tags.includes("결방");
+  const info = extractBroadcastInfo(title, { now });
   return {
     id: String(article.articleId),
     memberId: member.id,
@@ -247,12 +280,13 @@ function toNotice(article, member) {
     timestampMs: ms,
     isImportant: tags.length > 0,
     tags,
-    broadcastTime: extractBroadcastTime(title),
-    dayOff,
+    broadcastTime: info.broadcastTime,
+    dayOff: info.dayOff,
+    dayOffLabel: info.dayOffLabel,
   };
 }
 
-export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember = 20, useCache = true } = {}) {
+export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember = 20, useCache = true, now = Date.now() } = {}) {
   if (!member || !member.cafeMenuId) return [];
   const query = new URLSearchParams({
     "search.clubid": CAFE.clubId,
@@ -276,12 +310,12 @@ export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember 
   return list
     .filter((article) => article && article.articleId && article.blindArticle !== true)
     .map((article) => ({
-      ...toNotice(article, member),
+      ...toNotice(article, member, { now }),
       // 목록 상단 고정글이 섞여도 정렬이 어긋나지 않게 시각으로 다시 세웁니다.
     }));
 }
 
-export async function collectNotices({ members = MEMBERS, fetchImpl = fetch, perMember = 20, useCache = true } = {}) {
+export async function collectNotices({ members = MEMBERS, fetchImpl = fetch, perMember = 20, useCache = true, now = Date.now() } = {}) {
   const targets = members.filter((member) => member.cafeMenuId);
   const notices = [];
   const failed = [];
@@ -291,7 +325,7 @@ export async function collectNotices({ members = MEMBERS, fetchImpl = fetch, per
     const results = await Promise.all(
       chunk.map(async (member) => {
         try {
-          return await fetchMemberNotices(member, { fetchImpl, perMember, useCache });
+          return await fetchMemberNotices(member, { fetchImpl, perMember, useCache, now });
         } catch {
           failed.push(member.id);
           return [];

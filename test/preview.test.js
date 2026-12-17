@@ -39,11 +39,11 @@ test("공개 글은 본문 앞부분을, 회원 전용 글은 null 을 돌려준
     return stubResponse(articlePayload(article));
   };
   const open = await fetchArticlePreview(publicId, { fetchImpl });
-  assert.deepEqual(open, { preview: "오늘 방송은 9시에 켭니다", locked: false, broadcastTime: "21:00", dayOff: false });
+  assert.deepEqual(open, { preview: "오늘 방송은 9시에 켭니다", locked: false, broadcastTime: "21:00", dayOff: false, dayOffLabel: null });
 
   const lockedFetch = async () => stubResponse(lockedArticlePayload(), { ok: false, status: 401 });
   const locked = await fetchArticlePreview("1167098", { fetchImpl: lockedFetch });
-  assert.deepEqual(locked, { preview: null, locked: true, broadcastTime: null, dayOff: false });
+  assert.deepEqual(locked, { preview: null, locked: true, broadcastTime: null, dayOff: false, dayOffLabel: null });
 });
 
 test("본문이 길어 미리보기에서 잘려도 뒤쪽의 방송 시각을 찾고 휴방도 읽는다", async () => {
@@ -71,6 +71,7 @@ test("타임아웃·네트워크 오류·이상한 응답은 null 로 넘어간�
     locked: false,
     broadcastTime: null,
     dayOff: false,
+    dayOffLabel: null,
   });
 
   const serverError = async () => stubResponse({}, { ok: false, status: 500 });
@@ -79,6 +80,7 @@ test("타임아웃·네트워크 오류·이상한 응답은 null 로 넘어간�
     locked: false,
     broadcastTime: null,
     dayOff: false,
+    dayOffLabel: null,
   });
 
   const notReadable = async () => stubResponse(articlePayload({ isReadable: false }), { ok: true });
@@ -87,7 +89,27 @@ test("타임아웃·네트워크 오류·이상한 응답은 null 로 넘어간�
     locked: false,
     broadcastTime: null,
     dayOff: false,
+    dayOffLabel: null,
   });
+});
+
+test("아오쿠모 린 오늘 공지 본문은 19:00 방송과 18~20일 휴방으로 나눠 읽는다", async () => {
+  const now = Date.parse("2026-12-17T10:20:00+09:00");
+  const html =
+    "<p>오후 7시쯤에 옵니다! 오늘은 멤버들이랑 멧챠 코와이한 게임을 할거에요 이따 봐요 쿠리미들!! (그리고 18~20일은 휴방이에요!)</p>";
+  const fetchImpl = async () => stubResponse(articlePayload({ contentHtml: html }));
+  const result = await fetchArticlePreview("1167113", { fetchImpl, now });
+  assert.equal(result.broadcastTime, "19:00");
+  assert.equal(result.dayOff, false);
+  assert.equal(result.dayOffLabel, "18~20일 휴방");
+
+  const notices = [
+    { id: "1167113", title: "오늘 방송!", broadcastTime: null, dayOff: false, dayOffLabel: null },
+  ];
+  const merged = await attachPreviews(notices, { fetchImpl, now });
+  assert.equal(merged[0].broadcastTime, "19:00");
+  assert.equal(merged[0].dayOff, false);
+  assert.equal(merged[0].dayOffLabel, "18~20일 휴방");
 });
 
 test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 않는다", async () => {
@@ -115,12 +137,14 @@ test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 �
       locked: false,
       broadcastTime: null,
       dayOff: false,
+      dayOffLabel: null,
     });
     assert.deepEqual(await fetchArticlePreview("777", { fetchImpl }), {
       preview: "캐시 실험",
       locked: false,
       broadcastTime: null,
       dayOff: false,
+      dayOffLabel: null,
     });
     assert.equal(calls, 1);
 
