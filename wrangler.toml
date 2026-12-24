@@ -3,6 +3,12 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
+# `/api` 색인의 점검 상태(maintenance)는 공개 봇(stelnote-bot) Worker 의 `/api/maintenance` 요약을 읽습니다.
+# 같은 계정 Worker 는 workers.dev 주소로 직접 부르면 1042 로 막혀서 서비스 바인딩으로 부릅니다.
+[[services]]
+binding = "STELNOTE_BOT"
+service = "stelnote-bot"
+
 # 캐시는 Workers Cache API(caches.default)만 씁니다.
 [observability]
 enabled = true

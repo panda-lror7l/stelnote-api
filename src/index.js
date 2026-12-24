@@ -4,6 +4,7 @@ import { collectNotices, filterNotices, parseNoticeQuery, attachPreviews } from 
 import { attachScheduleHints } from "./lib/schedules.js";
 import { buildStatus } from "./lib/status.js";
 import { loadLiveStats, selectMember } from "./lib/livestats.js";
+import { loadMaintenance } from "./lib/maintenance.js";
 import { renderGuide } from "./lib/guide.js";
 import {
   CORS_HEADERS,
@@ -32,12 +33,13 @@ function memberPayload() {
   }));
 }
 
-function indexPayload(origin) {
+function indexPayload(origin, maintenance) {
   return {
     ok: true,
     name: "StelNote Fan API",
     nameKo: "스텔노트 팬 API",
     version: VERSION,
+    maintenance,
     baseUrl: origin,
     description:
       "카페 공지, 치지직 생방송 상태, 공개 곡 목록을 JSON으로 제공하는 비공식 팬 API",
@@ -93,7 +95,8 @@ async function handle(request, env, ctx) {
   if (path === "/") return htmlResponse(renderGuide());
 
   if (path === "/api") {
-    return jsonResponse(indexPayload(url.origin), { maxAge: 300, pretty });
+    const maintenance = await loadMaintenance({ env });
+    return jsonResponse(indexPayload(url.origin, maintenance), { maxAge: 300, pretty });
   }
 
   if (path === "/api/members") {

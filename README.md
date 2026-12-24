@@ -18,7 +18,16 @@
 | `GET /api/live/chat-stats` | 지금 생방 중인 멤버의 분당 채팅 수·화력 지수 |
 | `GET /api/songs` | 곡 목록 (`/api/music/recent` 와 같음) |
 | `GET /api/members` | 멤버 ID 목록 |
-| `GET /api` | 엔드포인트 색인 |
+| `GET /api` | 엔드포인트 색인 (+ 현재 점검 상태 `maintenance`) |
+
+### 점검 상태 (`maintenance`)
+
+`GET /api` 색인 응답에는 공개 서비스의 점검 상태를 요약한 `maintenance` 필드가 함께 들어갑니다.
+
+- 정상: `{ "active": false, "source": "ok" }`
+- 점검 중: `{ "active": true, "source": "ok", "message": "공지 기능을 점검 중이에요", "bots": { "all": { "공지": { "message": "…", "since": 1735000000000 } }, "stelnote": { "봇 공지받기": { "message": "…", "since": … } }, "clip": { "하이라이트": { "message": "…", "since": … } } }, "updatedAt": … }`
+- `bots` 에는 공개 범위만 담습니다 — `all`(모든 공개 봇), `stelnote`(스텔노트 알림 봇), `clip`(자동클립 수집 봇). 각 항목은 잠긴 기능 이름과 안내문구(`message`), 시작 시각(`since`, ms)입니다.
+- 점검 상태를 읽지 못하면 나머지 응답은 그대로 200 이고 `maintenance` 는 `{ "active": false, "source": "unavailable" }` 가 됩니다 — 점검 중으로 잘못 표시하지 않습니다.
 
 ### 공지
 

@@ -64,13 +64,25 @@ test("루트는 안내 페이지를 돌려준다", async () => {
 });
 
 test("/api 색인", async () => {
-  const response = await call("/api");
-  assert.equal(response.status, 200);
-  const data = await response.json();
-  assert.equal(data.ok, true);
-  assert.equal(data.endpoints.length, 6);
-  assert.equal(data.members, 15);
-  assert.equal(data.songs, 77);
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/api/maintenance")) {
+      return stubResponse({ ok: true, maintenance: { active: false, source: "ok" } });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  try {
+    const response = await call("/api");
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.endpoints.length, 6);
+    assert.equal(data.members, 15);
+    assert.equal(data.songs, 77);
+    assert.deepEqual(data.maintenance, { active: false, source: "ok" });
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test("멤버 목록 15명", async () => {
