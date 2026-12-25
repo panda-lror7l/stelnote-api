@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { attachPreviews, fetchArticlePreview, htmlToPreview } from "../src/lib/notices.js";
 import { articlePayload, lockedArticlePayload, stubResponse } from "./helpers.js";
 
-test("본문 HTML을 한 줄 평문으로 다듬는다", () => {
+test("본문 HTML을 문단·줄바꿈을 살린 평문으로 다듬는다", () => {
   const html = `
     <div class="se-viewer">
       <p><span>오후 9시에!</span></p>
@@ -14,8 +14,18 @@ test("본문 HTML을 한 줄 평문으로 다듬는다", () => {
     </div>`;
   assert.equal(
     htmlToPreview(html),
-    "오후 9시에! 오고 싶긴한데 오늘 일정이 늦게 끝나서 10시에 올 수도 있어요 🥺 <휴방 아님> & 시간 변경"
+    "오후 9시에!\n\n오고 싶긴한데 오늘 일정이 늦게 끝나서 10시에 올 수도 있어요 🥺\n\n<휴방 아님> & 시간 변경"
   );
+});
+
+test("여러 줄 본문의 <br>·문단 경계를 줄바꿈으로 남기고 빈 줄은 최대 두 줄로 줄인다", () => {
+  const html = "<div><p>첫째 줄<br>둘째 줄</p><div><span>셋째 줄</span></div><p>&nbsp;</p><p>&nbsp;</p><p>넷째 줄\t\u00a0  공백  정리</p></div>";
+  assert.equal(
+    htmlToPreview(html),
+    "첫째 줄\n둘째 줄\n셋째 줄\n\n넷째 줄 공백 정리"
+  );
+  // 리스트 항목과 인용도 줄 단위로 나눕니다.
+  assert.equal(htmlToPreview("<ul><li>하나</li><li>둘</li></ul><blockquote>인용</blockquote>"), "하나\n둘\n인용");
 });
 
 test("0폭 문자와 과한 공백을 지운다", () => {
@@ -24,11 +34,23 @@ test("0폭 문자와 과한 공백을 지운다", () => {
   assert.equal(htmlToPreview(null), "");
 });
 
-test("긴 본문은 180자에서 자르고 말줄임표를 붙인다", () => {
-  const long = htmlToPreview(`<p>${"가나다라마바사".repeat(60)}</p>`);
-  assert.equal(long.length, 180);
-  assert.ok(long.endsWith("…"));
+test("긴 본문은 3,500자까지 그대로 두고 넘으면 말줄임표를 붙인다", () => {
+  const exactly = "가".repeat(3500);
+  assert.equal(htmlToPreview(`<p>${exactly}</p>`), exactly);
+  assert.equal(htmlToPreview(`<p>${exactly}</p>`).length, 3500);
+
+  const over = htmlToPreview(`<p>${"가나다라마바사".repeat(600)}</p>`);
+  assert.equal(over.length, 3500);
+  assert.ok(over.endsWith("…"));
   assert.equal(htmlToPreview("<p>짧은 글</p>", 3), "짧은…");
+});
+
+test("3,500자 안의 여러 줄 공지는 줄바꿈을 그대로 두고 자르지 않는다", () => {
+  const paragraphs = Array.from({ length: 200 }, (_, i) => `<p>${i + 1}번째 줄: ${"내용 ".repeat(4)}</p>`).join("");
+  const preview = htmlToPreview(paragraphs);
+  assert.ok(preview.length <= 3500);
+  if (preview.length < paragraphs.replace(/<[^>]+>/g, "").length) assert.ok(preview.endsWith("…"));
+  assert.match(preview, /1번째 줄: 내용 내용 내용 내용\n2번째 줄: 내용 내용 내용 내용/);
 });
 
 test("공개 글은 본문 앞부분을, 회원 전용 글은 null 을 돌려준다", async () => {
@@ -47,14 +69,14 @@ test("공개 글은 본문 앞부분을, 회원 전용 글은 null 을 돌려준
 });
 
 test("본문이 길어 미리보기에서 잘려도 뒤쪽의 방송 시각을 찾고 휴방도 읽는다", async () => {
-  const longHtml = `<p>${"가나다라마바사아자차카타파하 ".repeat(30)}</p><p>오늘은 휴방입니다</p>`;
+  const longHtml = `<p>${"가나다라마바사아자차카타파하 ".repeat(300)}</p><p>오늘은 휴방입니다</p>`;
   const fetchImpl = async () => stubResponse(articlePayload({ contentHtml: longHtml }));
   const result = await fetchArticlePreview("900", { fetchImpl });
-  assert.equal(result.preview.length, 180);
+  assert.equal(result.preview.length, 3500);
   assert.equal(result.broadcastTime, null);
   assert.equal(result.dayOff, true);
 
-  const lateTime = `<p>${"본문 ".repeat(100)}</p><p>저녁 8시 반에 방송 켤게요</p>`;
+  const lateTime = `<p>${"본문 ".repeat(1300)}</p><p>저녁 8시 반에 방송 켤게요</p>`;
   const timeResult = await fetchArticlePreview("901", {
     fetchImpl: async () => stubResponse(articlePayload({ contentHtml: lateTime })),
   });
@@ -147,6 +169,7 @@ test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 �
       dayOffLabel: null,
     });
     assert.equal(calls, 1);
+    assert.deepEqual([...store.keys()], ["https://stelnote-api.invalid/cache/article/777/preview-v5"]);
 
     // 실패는 캐시하지 않아 다음 요청에서 다시 시도합니다.
     const failing = async () => {
@@ -156,6 +179,35 @@ test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 �
     await fetchArticlePreview("888", { fetchImpl: failing });
     await fetchArticlePreview("888", { fetchImpl: failing });
     assert.equal(calls, 3);
+  } finally {
+    if (previous === undefined) delete globalThis.caches;
+    else globalThis.caches = previous;
+  }
+});
+
+test("공개 글의 3,500자·줄바꿈 보존 미리보기가 캐시를 거쳐도 그대로 내려온다", async () => {
+  const store = new Map();
+  const previous = globalThis.caches;
+  globalThis.caches = {
+    default: {
+      async match(request) {
+        const value = store.get(String(request.url));
+        return value ? new Response(value, { headers: { "content-type": "application/json" } }) : undefined;
+      },
+      async put(request, response) {
+        store.set(String(request.url), await response.text());
+      },
+    },
+  };
+  try {
+    const html = `<p>${Array.from({ length: 120 }, (_, i) => `${i + 1}번째 문단입니다.`).join("</p><p>")}</p>`;
+    const fetchImpl = async () => stubResponse(articlePayload({ contentHtml: html }));
+    const first = await fetchArticlePreview("780", { fetchImpl });
+    const second = await fetchArticlePreview("780", { fetchImpl });
+    assert.equal(first.preview, second.preview);
+    assert.ok(second.preview.length > 1000 && second.preview.length <= 3500);
+    assert.match(second.preview, /1번째 문단입니다\.\n2번째 문단입니다\./);
+    assert.equal(store.size, 1);
   } finally {
     if (previous === undefined) delete globalThis.caches;
     else globalThis.caches = previous;

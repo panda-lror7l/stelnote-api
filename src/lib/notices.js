@@ -13,7 +13,7 @@ export const CAFE = {
 // 본문 미리보기는 응답 지연과 외부 호출을 아끼려고 앞쪽 몇 건만 읽습니다.
 export const PREVIEW = {
   max: 8,
-  length: 180,
+  length: 3500,
   ttl: 600,
   timeoutMs: 2500,
   concurrency: 5,
@@ -62,21 +62,26 @@ export function tagsFor(title) {
 
 const ZERO_WIDTH = /[\u200b\u200c\u200d\ufeff\u00ad]/g;
 
-/** 글 본문 HTML을 공백만 정리한 한 줄 평문으로 바꿉니다(길이 제한 없음). */
+/** 글 본문 HTML을 줄바꿈을 살린 평문으로 바꿉니다(길이 제한 없음). */
 export function htmlToText(html) {
-  return decodeEntities(
+  const text = decodeEntities(
     String(html || "")
       .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<br\s*\/?>/gi, " ")
-      .replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/gi, "\n")
       .replace(/<[^>]*>/g, "")
   )
     .replace(ZERO_WIDTH, "")
-    .replace(/\s+/g, " ")
+    .replace(/\r\n?/g, "\n");
+  return text
+    .split("\n")
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
-/** 글 본문 HTML을 알림에 넣을 한 줄 평문으로 바꿉니다. */
+/** 글 본문 HTML을 알림에 넣을 줄바꿈 유지 평문으로 바꿉니다. */
 export function htmlToPreview(html, max = PREVIEW.length) {
   const plain = htmlToText(html);
   if (plain.length <= max) return plain;
@@ -84,8 +89,8 @@ export function htmlToPreview(html, max = PREVIEW.length) {
 }
 
 function previewCacheKey(articleId) {
-  // 정정·변경 시각 처리와 dayOffLabel 을 담기 전에 캐시된 응답을 피하려고 키를 올렸습니다.
-  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview-v4`);
+  // 미리보기 3,500자·줄바꿈 유지 패치 전에 캐시된 180자 응답을 피하려고 키를 올렸습니다.
+  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview-v5`);
 }
 
 function cacheStore() {
@@ -157,7 +162,7 @@ export async function fetchArticlePreview(
       const data = await response.json();
       const article = data?.result?.article;
       if (article && article.isReadable !== false) {
-        // 시각·휴방은 180자에서 잘리기 전 본문 전체에서 찾습니다.
+        // 시각·휴방은 미리보기에서 잘리기 전 본문 전체에서 찾습니다.
         const full = htmlToText(article.contentHtml);
         const info = extractBroadcastInfo(full, { now });
         result = {
