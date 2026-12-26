@@ -7,6 +7,23 @@ export const CORS_HEADERS = {
   "access-control-max-age": "86400",
 };
 
+// 모든 응답에 붙는 보안 응답 헤더.
+export const SECURITY_HEADERS = {
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+};
+
+// 안내 HTML 페이지용 — 인라인 스타일·스크립트와 같은 출처 API 미리보기 요청만 허용합니다.
+export const HTML_SECURITY_HEADERS = {
+  ...SECURITY_HEADERS,
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
 export const USER_AGENT =
   "stelnote-api/1.0 (+https://github.com/panda-lror7l/stelnote-api)";
 
@@ -18,6 +35,7 @@ export function jsonResponse(data, { status = 200, maxAge = 60, pretty = false }
   const body = JSON.stringify(data, null, pretty ? 2 : 0);
   const headers = {
     ...CORS_HEADERS,
+    ...SECURITY_HEADERS,
     "content-type": "application/json; charset=utf-8",
     "cache-control": `public, max-age=${maxAge}`,
   };
@@ -40,6 +58,8 @@ export async function edgeCache(request, ctx, ttl, producer) {
   if (cached) {
     const hit = new Response(cached.body, cached);
     hit.headers.set("x-edge-cache", "HIT");
+    // 보안 헤더가 붙기 전에 저장된 캐시도 그대로 안전하게 내려보냅니다.
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) hit.headers.set(name, value);
     return hit;
   }
 
@@ -101,6 +121,7 @@ export async function cachedJson(key, ttl, fetchImpl, url, init) {
 export function htmlResponse(html) {
   return new Response(html, {
     headers: {
+      ...HTML_SECURITY_HEADERS,
       "content-type": "text/html; charset=utf-8",
       "cache-control": "public, max-age=300",
     },

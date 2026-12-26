@@ -247,3 +247,31 @@ test("회원 전용 오늘 공지에는 StelLight 오늘 일정 힌트가 붙는
     console.error = originalConsoleError;
   }
 });
+
+test("모든 응답에 보안 헤더가 붙고 CORS 는 그대로다", async () => {
+  const html = await call("/");
+  assert.equal(html.headers.get("strict-transport-security"), "max-age=31536000; includeSubDomains");
+  assert.equal(html.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(html.headers.get("x-frame-options"), "DENY");
+  assert.equal(html.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+  assert.equal(html.headers.get("permissions-policy"), "camera=(), microphone=(), geolocation=()");
+  const htmlCsp = html.headers.get("content-security-policy");
+  assert.match(htmlCsp, /default-src 'none'/);
+  assert.match(htmlCsp, /style-src 'unsafe-inline'/);
+  assert.match(htmlCsp, /script-src 'unsafe-inline'/);
+  assert.match(htmlCsp, /connect-src 'self'/);
+  assert.match(htmlCsp, /frame-ancestors 'none'/);
+
+  const json = await call("/api/nope");
+  assert.equal(json.status, 404);
+  assert.equal(json.headers.get("access-control-allow-origin"), "*");
+  assert.equal(json.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+  assert.equal(json.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(json.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+
+  const options = await call("/api/members", { method: "OPTIONS" });
+  assert.equal(options.status, 204);
+  assert.equal(options.headers.get("access-control-allow-origin"), "*");
+  assert.equal(options.headers.get("strict-transport-security"), "max-age=31536000; includeSubDomains");
+  assert.equal(options.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+});

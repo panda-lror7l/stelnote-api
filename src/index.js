@@ -8,6 +8,7 @@ import { loadMaintenance } from "./lib/maintenance.js";
 import { renderGuide } from "./lib/guide.js";
 import {
   CORS_HEADERS,
+  SECURITY_HEADERS,
   edgeCache,
   errorResponse,
   htmlResponse,
@@ -160,7 +161,7 @@ async function handle(request, env, ctx) {
 export default {
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return new Response(null, { status: 204, headers: { ...CORS_HEADERS, ...SECURITY_HEADERS } });
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
       return errorResponse(405, "method_not_allowed", "GET 요청만 지원합니다.");
