@@ -133,6 +133,10 @@ npx wrangler deploy
 
 `/api/live/chat-stats` 는 채팅 화력을 모으는 수집기 주소를 `CLIP_BOT_STATS_URL` 시크릿으로 받습니다. 저장소에는 주소를 두지 않고, `wrangler secret put CLIP_BOT_STATS_URL` 로 넣습니다. 그 시크릿이 없으면 이 경로만 503 으로 답하고 나머지는 그대로 동작합니다.
 
+## 문의
+
+버그·건의는 GitHub 이슈로 남겨 주세요. 보안 문제는 **stelnote@yongji.is-a.dev** 로 알려 주시면 됩니다.
+
 ## 라이선스
 
 MIT
