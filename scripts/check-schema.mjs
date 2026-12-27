@@ -405,6 +405,9 @@ function validateNotices(body, { scope = "members" } = {}) {
   const failed = t.array("failedMembers", d.failedMembers);
   if (failed) {
     failed.forEach((id, i) => t.string(`failedMembers[${i}]`, id, { nonEmpty: true }));
+    if (scope === "official" && failed.includes("official")) {
+      t.fail("failedMembers", "공식 게시판 조회 실패", failed);
+    }
     if (failed.length > 0) t.note(`failedMembers ${failed.length}명: ${failed.join(", ")}`);
   }
   if (!notices) return t;

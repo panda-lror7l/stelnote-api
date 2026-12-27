@@ -175,7 +175,7 @@ export async function attachScheduleHints(
   const targets = new Set(
     list.filter(
       (notice) =>
-        notice && !notice.preview && noticeMs(notice) && kstDate(noticeMs(notice)) === today
+        notice && notice.source !== "official" && !notice.preview && noticeMs(notice) && kstDate(noticeMs(notice)) === today
     )
   );
   if (!targets.size) return list;

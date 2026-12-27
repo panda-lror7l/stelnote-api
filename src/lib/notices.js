@@ -324,7 +324,7 @@ export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember 
     ? await cachedJson(`cafe/${member.cafeMenuId}/${perMember}`, 45, fetchImpl, url, { headers })
     : await fetchJson(fetchImpl, url, { headers });
   const list = data?.message?.result?.articleList;
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) throw new Error("articleList missing");
   return list
     .filter((article) => article && article.articleId && article.blindArticle !== true)
     .map((article) => ({

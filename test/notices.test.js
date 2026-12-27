@@ -319,3 +319,61 @@ test("공식 공지사항 게시판이 실패해도 멤버 공지는 그대로 �
   assert.equal(notices.length, 1);
   assert.equal(notices[0].memberId, "tabi");
 });
+
+test("articleList 가 배열이 아니면 수집 실패로 던진다", async () => {
+  const member = findMember("tabi");
+  const malformed = [
+    {},
+    { message: {} },
+    { message: { result: {} } },
+    { message: { result: { articleList: null } } },
+    { message: { result: { articleList: "nope" } } },
+    { message: { result: { articleList: { articleId: 1 } } } },
+  ];
+  for (const payload of malformed) {
+    await assert.rejects(
+      () => fetchMemberNotices(member, { fetchImpl: async () => stubResponse(payload), useCache: false }),
+      /articleList missing/
+    );
+  }
+});
+
+test("정상적인 빈 articleList 는 실패가 아니라 빈 목록이다", async () => {
+  const member = findMember("tabi");
+  const notices = await fetchMemberNotices(member, {
+    fetchImpl: async () => stubResponse(cafePayload([])),
+    useCache: false,
+  });
+  assert.deepEqual(notices, []);
+
+  const official = await collectNotices({
+    scope: "official",
+    fetchImpl: async () => stubResponse(cafePayload([])),
+    useCache: false,
+  });
+  assert.deepEqual(official.notices, []);
+  assert.deepEqual(official.failed, []);
+});
+
+test("잘못된 articleList 응답은 failedMembers 에 남긴다", async () => {
+  const malformedOfficial = await collectNotices({
+    scope: "official",
+    fetchImpl: async () => stubResponse({ message: { result: {} } }),
+    useCache: false,
+  });
+  assert.deepEqual(malformedOfficial.notices, []);
+  assert.deepEqual(malformedOfficial.failed, ["official"]);
+
+  const fetchImpl = async (url) => {
+    if (url.includes("menuid=152")) return stubResponse({ message: { result: { articleList: null } } });
+    return stubResponse(cafePayload([article({ articleId: 700, menuId: 149 })]));
+  };
+  const mixed = await collectNotices({
+    members: [findMember("tabi"), findMember("hina")],
+    fetchImpl,
+    useCache: false,
+  });
+  assert.deepEqual(mixed.failed, ["tabi"]);
+  assert.equal(mixed.notices.length, 1);
+  assert.equal(mixed.notices[0].memberId, "hina");
+});

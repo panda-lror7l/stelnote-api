@@ -331,3 +331,83 @@ test("모든 응답에 보안 헤더가 붙고 CORS 는 그대로다", async () 
   assert.equal(options.headers.get("strict-transport-security"), "max-age=31536000; includeSubDomains");
   assert.equal(options.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
 });
+
+test("/api/notices?member=tabi 는 타비 게시판만 불러온다", async () => {
+  const original = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalConsoleError = console.error;
+  Date.now = () => nowMs;
+  console.error = () => {};
+  const menus = [];
+  globalThis.fetch = async (url) => {
+    const text = String(url);
+    if (text.includes("cafe-articleapi")) {
+      return stubResponse(articlePayload({ contentHtml: "<p>오늘 휴방 공지 본문입니다</p>" }));
+    }
+    if (text.includes("ArticleListV2dot1")) {
+      const menu = Number(new URL(text).searchParams.get("search.menuid")) || 0;
+      menus.push(menu);
+      return stubResponse(
+        cafePayload([
+          article({
+            articleId: 9000 + menu,
+            menuId: menu,
+            subject: "오늘 휴방 공지",
+            writeDateTimestamp: today,
+          }),
+        ])
+      );
+    }
+    throw new Error(`unexpected fetch ${text}`);
+  };
+  try {
+    const response = await call("/api/notices?member=tabi&limit=3");
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.deepEqual(menus, [152], "타비(menuId 152) 게시판만 부른다");
+    assert.equal(data.scope, "members");
+    assert.equal(data.member, "tabi");
+    assert.deepEqual(data.failedMembers, []);
+    assert.equal(data.notices.length, 1);
+    assert.equal(data.notices[0].memberId, "tabi");
+    assert.equal(data.notices[0].menuId, 152);
+  } finally {
+    globalThis.fetch = original;
+    Date.now = originalNow;
+    console.error = originalConsoleError;
+  }
+});
+
+test("/api/notices?member=tabi 는 타비 게시판 응답이 깨지면 failedMembers 에 tabi 만 남긴다", async () => {
+  const original = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalConsoleError = console.error;
+  Date.now = () => nowMs;
+  console.error = () => {};
+  const menus = [];
+  globalThis.fetch = async (url) => {
+    const text = String(url);
+    if (text.includes("ArticleListV2dot1")) {
+      const menu = Number(new URL(text).searchParams.get("search.menuid")) || 0;
+      menus.push(menu);
+      return stubResponse({ message: { result: {} } });
+    }
+    throw new Error(`unexpected fetch ${text}`);
+  };
+  try {
+    const response = await call("/api/notices?member=tabi");
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.deepEqual(menus, [152], "타비 게시판만 부른다");
+    assert.equal(data.ok, true);
+    assert.equal(data.member, "tabi");
+    assert.deepEqual(data.failedMembers, ["tabi"]);
+    assert.equal(data.notices.length, 0);
+    assert.equal(data.count, 0);
+    assert.equal(data.total, 0);
+  } finally {
+    globalThis.fetch = original;
+    Date.now = originalNow;
+    console.error = originalConsoleError;
+  }
+});

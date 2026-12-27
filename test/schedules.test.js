@@ -190,3 +190,51 @@ test("붙일 공지가 없으면 StelLight 를 부르지 않는다", async () =>
   assert.equal(calls, 0);
   assert.equal("scheduleHint" in result[0], false);
 });
+
+test("공식 공지(source=official)는 StelLight 일정 조회에서 건너뛴다", async () => {
+  const now = Date.parse("2026-12-16T17:00:00+09:00");
+  const today = Date.parse("2026-12-16T16:32:00+09:00");
+  const officialNotice = {
+    id: "official-1",
+    memberId: "official",
+    memberName: "스텔라이브",
+    source: "official",
+    timestampMs: today,
+    preview: null,
+    previewLocked: true,
+    broadcastTime: null,
+  };
+
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return stubResponse({
+      content: [
+        schedule({ id: 21, stellarNameKor: "스텔라이브", title: "스텔라이브 공지 일정" }),
+        schedule(),
+      ],
+    });
+  };
+
+  const onlyOfficial = await attachScheduleHints([officialNotice], { now, fetchImpl });
+  assert.equal(calls, 0, "공식 공지만 있으면 일정을 조회하지 않는다");
+  assert.equal("scheduleHint" in onlyOfficial[0], false);
+  assert.equal(onlyOfficial[0].broadcastTime, null);
+
+  const memberNotice = {
+    id: "member-1",
+    memberId: "lize",
+    memberName: "아카네 리제",
+    source: "member",
+    timestampMs: today,
+    preview: null,
+    previewLocked: true,
+    broadcastTime: null,
+  };
+  const mixed = await attachScheduleHints([officialNotice, memberNotice], { now, fetchImpl });
+  assert.equal(calls, 1);
+  assert.equal("scheduleHint" in mixed[0], false, "공식 공지에는 일정 힌트를 붙이지 않는다");
+  assert.equal(mixed[0].broadcastTime, null);
+  assert.equal(mixed[1].scheduleHint, "18:20 · 저챗 + 크랙 광고 방송 예정");
+  assert.equal(mixed[1].broadcastTime, "18:20");
+});
