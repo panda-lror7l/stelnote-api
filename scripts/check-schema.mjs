@@ -17,6 +17,12 @@ const MEMBER_STATUSES = ["LIVE", "ENDED_TODAY", "DAY_OFF", "OFF_AIR_NOTICE", "ST
 const DAY_OFF_TAGS = ["휴방", "결방"];
 const SONG_TYPES = ["original", "cover"];
 const NOTICE_TYPES = ["important", "urgent"];
+const NOTICE_SCOPES = ["members", "official", "all"];
+const NOTICE_SOURCES = ["member", "official"];
+const DAY_OFF_LABEL = /(휴방|결방)$/;
+const OFFICIAL_MENU_ID = 130;
+const OFFICIAL_MEMBER_ID = "official";
+const OFFICIAL_MEMBER_NAME = "스텔라이브";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -72,7 +78,8 @@ class Report {
     return value;
   }
 
-  string(path, value, { nullable = false, nonEmpty = false, pattern = null, oneOf = null, prefix = null } = {}) {
+  string(path, value, { nullable = false, nonEmpty = false, pattern = null, oneOf = null, prefix = null, optional = false } = {}) {
+    if (optional && value === undefined) return;
     if (nullable && value === null) return;
     const good =
       typeof value === "string" &&
@@ -82,6 +89,7 @@ class Report {
       (!prefix || value.startsWith(prefix));
     if (good) return;
     const parts = [];
+    if (optional) parts.push("없거나");
     if (nullable) parts.push("null 또는");
     parts.push("문자열");
     if (nonEmpty) parts.push("(빈 값 아님)");
@@ -91,12 +99,14 @@ class Report {
     this.fail(path, parts.join(" "), value);
   }
 
-  boolean(path, value, { nullable = false } = {}) {
+  boolean(path, value, { nullable = false, optional = false } = {}) {
+    if (optional && value === undefined) return;
     if (nullable && value === null) return;
     if (typeof value !== "boolean") this.fail(path, nullable ? "null 또는 boolean" : "boolean", value);
   }
 
-  number(path, value, { integer = false, min = null, max = null, nullable = false } = {}) {
+  number(path, value, { integer = false, min = null, max = null, nullable = false, optional = false } = {}) {
+    if (optional && value === undefined) return;
     if (nullable && value === null) return;
     const good =
       typeof value === "number" &&
@@ -369,8 +379,10 @@ function validateSongs(body) {
   return t;
 }
 
-function validateNotices(body) {
-  const t = new Report("/api/notices?limit=3");
+function validateNotices(body, { scope = "members" } = {}) {
+  const endpoint =
+    scope === "members" ? "/api/notices?limit=3" : `/api/notices?scope=${scope}&limit=3`;
+  const t = new Report(endpoint);
   const d = t.object("응답", body);
   if (!d) return t;
 
@@ -379,8 +391,16 @@ function validateNotices(body) {
   t.number("count", d.count, { integer: true, min: 1, max: 3 });
   t.number("total", d.total, { integer: true, min: 1 });
   t.iso("updatedAt", d.updatedAt);
-  t.string("member", d.member, { nullable: true });
-  t.string("type", d.type, { nullable: true, oneOf: NOTICE_TYPES });
+  if (scope === "members") {
+    // scope 필드는 나중에 붙은 필드라 모니터링 도중 옛 캐시를 받아도 실패하지 않게 선택으로 봅니다.
+    if (d.scope !== undefined) t.equal("scope", d.scope, "members");
+    t.string("member", d.member, { nullable: true });
+    t.string("type", d.type, { nullable: true, oneOf: NOTICE_TYPES });
+  } else {
+    t.equal("scope", d.scope, scope);
+    t.equal("member", d.member, null);
+    t.equal("type", d.type, null);
+  }
 
   const failed = t.array("failedMembers", d.failedMembers);
   if (failed) {
@@ -399,6 +419,17 @@ function validateNotices(body) {
     t.string(`${p}.id`, n.id, { nonEmpty: true });
     t.string(`${p}.memberId`, n.memberId, { nonEmpty: true });
     t.string(`${p}.memberName`, n.memberName, { nonEmpty: true });
+    if (n.source !== undefined) t.string(`${p}.source`, n.source, { oneOf: NOTICE_SOURCES });
+    if (n.menuId !== undefined) t.number(`${p}.menuId`, n.menuId, { integer: true, min: 1 });
+    if (scope === "official") {
+      t.equal(`${p}.memberId`, n.memberId, OFFICIAL_MEMBER_ID);
+      t.equal(`${p}.memberName`, n.memberName, OFFICIAL_MEMBER_NAME);
+      t.equal(`${p}.source`, n.source, "official");
+      t.equal(`${p}.menuId`, n.menuId, OFFICIAL_MENU_ID);
+    }
+    if (scope === "members" && (n.memberId === OFFICIAL_MEMBER_ID || n.source === "official")) {
+      t.fail(p, "기본 scope(members)에는 공식 공지가 섞이면 안 됨", `${n.memberId}/${n.source}`);
+    }
     t.string(`${p}.title`, n.title, { nonEmpty: true });
     t.string(`${p}.url`, n.url, { prefix: "https://cafe.naver.com/" });
     t.string(`${p}.menuName`, n.menuName);
@@ -407,9 +438,14 @@ function validateNotices(body) {
     t.boolean(`${p}.isImportant`, n.isImportant);
     const tags = t.array(`${p}.tags`, n.tags);
     if (tags) tags.forEach((tag, i) => t.string(`${p}.tags[${i}]`, tag, { nonEmpty: true }));
-    t.string(`${p}.broadcastTime`, n.broadcastTime, { nullable: true, pattern: HHMM });
+    // 방송 시각은 없으면 null, 필드가 빠진 옛 응답이면 undefined 까지 허용합니다.
+    t.string(`${p}.broadcastTime`, n.broadcastTime, { nullable: true, optional: true, pattern: HHMM });
     t.boolean(`${p}.dayOff`, n.dayOff);
-    t.string(`${p}.dayOffLabel`, n.dayOffLabel, { nullable: true });
+    // 휴방 문구는 null 이거나 "오늘 휴방"·"18~20일 휴방" 처럼 휴방·결방으로 끝나야 합니다.
+    t.string(`${p}.dayOffLabel`, n.dayOffLabel, { nullable: true, optional: true, pattern: DAY_OFF_LABEL });
+    if (n.dayOff === true && (n.dayOffLabel === null || n.dayOffLabel === undefined)) {
+      t.fail(`${p}.dayOffLabel`, "dayOff 가 true 면 휴방·결방 라벨이 있어야 함", n.dayOffLabel);
+    }
     if (!("preview" in n)) t.fail(`${p}.preview`, "필드가 있어야 함", undefined);
     else t.string(`${p}.preview`, n.preview, { nullable: true });
     if (n.previewLocked !== undefined) {
@@ -509,6 +545,14 @@ const CHECKS = [
   { path: "/api/status", validate: validateStatus },
   { path: "/api/songs?limit=5", validate: validateSongs },
   { path: "/api/notices?limit=3", validate: validateNotices },
+  {
+    path: "/api/notices?scope=official&limit=3",
+    validate: (body) => validateNotices(body, { scope: "official" }),
+  },
+  {
+    path: "/api/notices?scope=all&limit=3",
+    validate: (body) => validateNotices(body, { scope: "all" }),
+  },
   { path: "/api/live/chat-stats", validate: validateChatStats, allowUnavailable: true },
 ];
 

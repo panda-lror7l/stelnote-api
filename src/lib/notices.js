@@ -10,6 +10,17 @@ export const CAFE = {
   articleApi: "https://apis.naver.com/cafe-web/cafe-articleapi/v2.1/cafes/29424353/articles/{articleId}?useCafeId=true&requestFrom=A",
 };
 
+// 스텔라이브 공식 공지사항 게시판(menuId 130, 작성자 "스텔라이브").
+// 기본 응답(scope=members)에는 넣지 않고 scope=official·all 일 때만 함께 읽습니다.
+export const OFFICIAL_BOARD = {
+  id: "official",
+  name: "스텔라이브",
+  cafeMenuId: 130,
+  source: "official",
+};
+
+export const NOTICE_SCOPES = ["members", "official", "all"];
+
 // 본문 미리보기는 응답 지연과 외부 호출을 아끼려고 앞쪽 몇 건만 읽습니다.
 export const PREVIEW = {
   max: 8,
@@ -278,6 +289,8 @@ function toNotice(article, member, { now = Date.now() } = {}) {
     id: String(article.articleId),
     memberId: member.id,
     memberName: member.name,
+    source: member.source === "official" ? "official" : "member",
+    menuId: Number(article.menuId) || Number(member.cafeMenuId) || null,
     title: title || "(제목 없음)",
     url: `https://cafe.naver.com/${CAFE.urlName}/${article.articleId}`,
     menuName: decodeEntities(article.menuName || "").trim(),
@@ -320,19 +333,30 @@ export async function fetchMemberNotices(member, { fetchImpl = fetch, perMember 
     }));
 }
 
-export async function collectNotices({ members = MEMBERS, fetchImpl = fetch, perMember = 20, useCache = true, now = Date.now() } = {}) {
-  const targets = members.filter((member) => member.cafeMenuId);
+export async function collectNotices({
+  scope = "members",
+  members = MEMBERS,
+  fetchImpl = fetch,
+  perMember = 20,
+  useCache = true,
+  now = Date.now(),
+} = {}) {
+  const boardScope = NOTICE_SCOPES.includes(scope) ? scope : "members";
+  const boards = [];
+  if (boardScope !== "official") boards.push(...members.filter((member) => member.cafeMenuId));
+  if (boardScope !== "members") boards.push(OFFICIAL_BOARD);
+
   const notices = [];
   const failed = [];
 
-  for (let i = 0; i < targets.length; i += 5) {
-    const chunk = targets.slice(i, i + 5);
+  for (let i = 0; i < boards.length; i += 5) {
+    const chunk = boards.slice(i, i + 5);
     const results = await Promise.all(
-      chunk.map(async (member) => {
+      chunk.map(async (board) => {
         try {
-          return await fetchMemberNotices(member, { fetchImpl, perMember, useCache, now });
+          return await fetchMemberNotices(board, { fetchImpl, perMember, useCache, now });
         } catch {
-          failed.push(member.id);
+          failed.push(board.id);
           return [];
         }
       })
@@ -362,12 +386,21 @@ export function filterNotices(notices, { memberId, keyword, type } = {}) {
   });
 }
 
-// 쿼리에서 member/limit/keyword/type 을 읽고 검증합니다.
+// 쿼리에서 scope/member/limit/keyword/type 을 읽고 검증합니다.
 export function parseNoticeQuery(params) {
+  const scopeParam = (params.get("scope") || "").trim().toLowerCase();
+  const scope = scopeParam || "members";
+  if (!NOTICE_SCOPES.includes(scope)) {
+    return { error: { code: "invalid_scope", message: "scope 는 members, official, all 중 하나만 쓸 수 있습니다." } };
+  }
+
   const memberParam = (params.get("member") || "").trim().toLowerCase();
   const member = memberParam ? findMember(memberParam) : null;
   if (memberParam && !member) {
     return { error: { code: "unknown_member", message: `알 수 없는 멤버입니다: ${memberParam}` } };
+  }
+  if (scope === "official" && member) {
+    return { error: { code: "invalid_scope", message: "scope=official 에서는 member 를 쓸 수 없습니다." } };
   }
 
   const type = (params.get("type") || "").trim().toLowerCase();
@@ -385,5 +418,5 @@ export function parseNoticeQuery(params) {
     limit = Math.min(parsed, 50);
   }
 
-  return { member, type, limit, keyword: params.get("keyword") || "" };
+  return { scope, member, type, limit, keyword: params.get("keyword") || "" };
 }

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  OFFICIAL_BOARD,
   collectNotices,
   decodeEntities,
   fetchMemberNotices,
@@ -36,6 +37,7 @@ test("쿼리 기본값과 검증", () => {
   assert.equal(base.limit, 20);
   assert.equal(base.type, "");
   assert.equal(base.member, null);
+  assert.equal(base.scope, "members");
 
   assert.equal(parseNoticeQuery(new URLSearchParams("limit=999")).limit, 50);
   assert.equal(parseNoticeQuery(new URLSearchParams("limit=3")).limit, 3);
@@ -47,6 +49,21 @@ test("쿼리 기본값과 검증", () => {
   assert.equal(parseNoticeQuery(new URLSearchParams("member=nope")).error.code, "unknown_member");
   assert.equal(parseNoticeQuery(new URLSearchParams("type=urgent")).type, "urgent");
   assert.equal(parseNoticeQuery(new URLSearchParams("type=hot")).error.code, "invalid_type");
+});
+
+test("scope 쿼리 기본값과 검증", () => {
+  assert.equal(parseNoticeQuery(new URLSearchParams("")).scope, "members");
+  assert.equal(parseNoticeQuery(new URLSearchParams("scope=members")).scope, "members");
+  assert.equal(parseNoticeQuery(new URLSearchParams("scope=official")).scope, "official");
+  assert.equal(parseNoticeQuery(new URLSearchParams("scope=ALL")).scope, "all");
+  assert.equal(parseNoticeQuery(new URLSearchParams("scope=hot")).error.code, "invalid_scope");
+  assert.equal(parseNoticeQuery(new URLSearchParams("scope=official&member=tabi")).error.code, "invalid_scope");
+  assert.equal(parseNoticeQuery(new URLSearchParams("scope=official&member=nobody")).error.code, "unknown_member");
+  const both = parseNoticeQuery(new URLSearchParams("scope=all&member=tabi&limit=5"));
+  assert.equal(both.scope, "all");
+  assert.equal(both.member.id, "tabi");
+  assert.equal(OFFICIAL_BOARD.cafeMenuId, 130);
+  assert.equal(OFFICIAL_BOARD.id, "official");
 });
 
 test("멤버 게시판 글을 공지 형태로 바꾼다", async () => {
@@ -68,6 +85,8 @@ test("멤버 게시판 글을 공지 형태로 바꾼다", async () => {
       id: notices[0].id,
       memberId: notices[0].memberId,
       memberName: notices[0].memberName,
+      source: notices[0].source,
+      menuId: notices[0].menuId,
       title: notices[0].title,
       url: notices[0].url,
       menuName: notices[0].menuName,
@@ -79,6 +98,8 @@ test("멤버 게시판 글을 공지 형태로 바꾼다", async () => {
       id: "2001",
       memberId: "tabi",
       memberName: "아라하시 타비",
+      source: "member",
+      menuId: 152,
       title: '오늘 "휴방" 합니다',
       url: "https://cafe.naver.com/tteokbokk1/2001",
       menuName: "⭐│타비",
@@ -194,4 +215,107 @@ test("멤버·키워드·종류로 거른다", () => {
   assert.deepEqual(filterNotices(list, { type: "important" }).map((n) => n.id), ["1", "3"]);
   assert.deepEqual(filterNotices(list, { type: "urgent" }).map((n) => n.id), ["1", "3"]);
   assert.deepEqual(filterNotices(list, { keyword: "휴방" }).map((n) => n.id), ["1"]);
+});
+
+test("기본 scope(members)는 멤버 게시판만 불러 공식 공지사항 게시판을 부르지 않는다", async () => {
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    return stubResponse(cafePayload([article({ articleId: 10, menuId: 152 })]));
+  };
+  const { notices } = await collectNotices({
+    members: [findMember("tabi"), findMember("hina")],
+    fetchImpl,
+    useCache: false,
+  });
+  assert.equal(requested.length, 2);
+  assert.ok(requested.every((url) => !url.includes("menuid=130")));
+  assert.ok(notices.every((notice) => notice.source === "member"));
+});
+
+test("scope=official 은 스텔라이브 공지사항 게시판(menuId 130)만 공지 모양으로 읽는다", async () => {
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    assert.match(url, /search\.menuid=130/);
+    return stubResponse(
+      cafePayload([
+        article({
+          articleId: 1178342,
+          menuId: 130,
+          menuName: "공지사항",
+          writerNickname: "스텔라이브",
+          subject: "스텔라이브 에버리스 사키하네 후야 신의상 공개!",
+          writeDateTimestamp: Date.parse("2026-12-25T10:00:00+09:00"),
+        }),
+        article({ articleId: 1178343, menuId: 130, menuName: "공지사항", subject: "블라인드", blindArticle: true }),
+      ])
+    );
+  };
+  const { notices, failed } = await collectNotices({ scope: "official", fetchImpl, useCache: false });
+  assert.deepEqual(failed, []);
+  assert.equal(requested.length, 1);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].id, "1178342");
+  assert.equal(notices[0].memberId, "official");
+  assert.equal(notices[0].memberName, "스텔라이브");
+  assert.equal(notices[0].source, "official");
+  assert.equal(notices[0].menuId, 130);
+  assert.equal(notices[0].menuName, "공지사항");
+  assert.equal(notices[0].url, "https://cafe.naver.com/tteokbokk1/1178342");
+});
+
+test("scope=all 은 멤버 게시판과 공식 공지사항 게시판을 합쳐 최신 순으로 돌려준다", async () => {
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    if (url.includes("menuid=130")) {
+      return stubResponse(
+        cafePayload([
+          article({
+            articleId: 500,
+            menuId: 130,
+            menuName: "공지사항",
+            writeDateTimestamp: Date.parse("2026-12-25T12:00:00+09:00"),
+          }),
+        ])
+      );
+    }
+    return stubResponse(
+      cafePayload([
+        article({ articleId: 400, menuId: 152, writeDateTimestamp: Date.parse("2026-12-25T11:00:00+09:00") }),
+      ])
+    );
+  };
+  const { notices } = await collectNotices({
+    scope: "all",
+    members: [findMember("tabi")],
+    fetchImpl,
+    useCache: false,
+  });
+  assert.ok(requested.some((url) => url.includes("menuid=130")));
+  assert.ok(requested.some((url) => url.includes("menuid=152")));
+  assert.deepEqual(
+    notices.map((notice) => [notice.id, notice.source]),
+    [
+      ["500", "official"],
+      ["400", "member"],
+    ]
+  );
+});
+
+test("공식 공지사항 게시판이 실패해도 멤버 공지는 그대로 돌려준다", async () => {
+  const fetchImpl = async (url) => {
+    if (url.includes("menuid=130")) throw new Error("boom");
+    return stubResponse(cafePayload([article({ articleId: 600, menuId: 152 })]));
+  };
+  const { notices, failed } = await collectNotices({
+    scope: "all",
+    members: [findMember("tabi")],
+    fetchImpl,
+    useCache: false,
+  });
+  assert.deepEqual(failed, ["official"]);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].memberId, "tabi");
 });

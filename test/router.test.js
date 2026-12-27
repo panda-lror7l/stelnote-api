@@ -31,7 +31,7 @@ function installFetch() {
             articleId: menu * 10 + 1,
             menuId: menu,
             subject: "오늘 휴방 공지",
-            writeDateTimestamp: today,
+            writeDateTimestamp: menu === 130 ? today + 1000 : today,
           }),
         ])
       );
@@ -122,6 +122,62 @@ test("중요 공지 경로는 important 만 남긴다", async () => {
   } finally {
     restore();
   }
+});
+
+test("기본 /api/notices 는 scope=members 이고 공식 공지가 섞이지 않는다", async () => {
+  const restore = installFetch();
+  try {
+    const data = await (await call("/api/notices?limit=3")).json();
+    assert.equal(data.scope, "members");
+    assert.ok(data.notices.every((notice) => notice.memberId !== "official"));
+    assert.ok(data.notices.every((notice) => notice.source === "member"));
+    assert.ok(data.notices.every((notice) => notice.menuId !== 130));
+  } finally {
+    restore();
+  }
+});
+
+test("scope=official 은 공식 공지사항 게시판만 돌려준다", async () => {
+  const restore = installFetch();
+  try {
+    const response = await call("/api/notices?scope=official&limit=3");
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.scope, "official");
+    assert.equal(data.member, null);
+    assert.equal(data.notices.length, 1);
+    assert.equal(data.notices[0].memberId, "official");
+    assert.equal(data.notices[0].memberName, "스텔라이브");
+    assert.equal(data.notices[0].source, "official");
+    assert.equal(data.notices[0].menuId, 130);
+  } finally {
+    restore();
+  }
+});
+
+test("scope=all 은 멤버·공식 공지를 함께 돌려준다", async () => {
+  const restore = installFetch();
+  try {
+    const data = await (await call("/api/notices?scope=all&limit=8")).json();
+    assert.equal(data.scope, "all");
+    const sources = data.notices.map((notice) => notice.source);
+    assert.ok(sources.includes("official"));
+    assert.ok(sources.includes("member"));
+    assert.equal(data.notices[0].source, "official");
+  } finally {
+    restore();
+  }
+});
+
+test("잘못된 scope 는 400", async () => {
+  const bad = await call("/api/notices?scope=hot");
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).error.code, "invalid_scope");
+
+  const conflict = await call("/api/notices?scope=official&member=tabi");
+  assert.equal(conflict.status, 400);
+  assert.equal((await conflict.json()).error.code, "invalid_scope");
 });
 
 test("잘못된 파라미터는 400", async () => {

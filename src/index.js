@@ -47,7 +47,7 @@ function indexPayload(origin, maintenance) {
     members: MEMBERS.length,
     songs: ALL_SONGS.length,
     endpoints: [
-      { path: "/api/notices", description: "멤버 카페 공지 통합 (member, limit, keyword, type) — 공개 글은 preview 에 본문 앞부분" },
+      { path: "/api/notices", description: "카페 공지 통합 (member, scope, limit, keyword, type) — scope=official 이면 스텔라이브 공지사항 게시판, 공개 글은 preview 에 본문 앞부분" },
       { path: "/api/notices/important", description: "중요 공지 (같은 파라미터)" },
       { path: "/api/status", alias: "/api/live-status", description: "오늘 방송 상태 (LIVE·ENDED_TODAY·DAY_OFF·OFF_AIR_NOTICE·STANDBY)" },
       { path: "/api/songs", alias: "/api/music/recent", description: "곡 목록 (member, type, limit)" },
@@ -65,7 +65,7 @@ async function noticesPayload(url, forcedType) {
   if (parsed.error) return errorResponse(400, parsed.error.code, parsed.error.message);
 
   // 전체 응답을 45초 캐시하므로 게시판별 캐시는 건너뜁니다(서브리퀘스트 한도).
-  const { notices, failed } = await collectNotices({ useCache: false });
+  const { notices, failed } = await collectNotices({ scope: parsed.scope, useCache: false });
   const filtered = filterNotices(notices, {
     memberId: parsed.member?.id,
     keyword: parsed.keyword,
@@ -81,6 +81,7 @@ async function noticesPayload(url, forcedType) {
     count: Math.min(filtered.length, parsed.limit),
     total: filtered.length,
     updatedAt: new Date().toISOString(),
+    scope: parsed.scope,
     member: parsed.member?.id || null,
     type: forcedType || parsed.type || null,
     failedMembers: failed,

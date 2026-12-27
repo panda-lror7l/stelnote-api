@@ -173,6 +173,9 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/status
 <span class="c"># 타비 최근 공지 5건</span>
 curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?member=tabi&limit=5"
 
+<span class="c"># 스텔라이브 공식 공지사항 게시판 5건 (scope=official)</span>
+curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?scope=official&limit=5"
+
 <span class="c"># 중요 공지만 (휴방·시간변경·지각·결방 등)</span>
 curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?type=important&limit=10"
 
@@ -183,6 +186,7 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
       <div class="row">
         <button data-demo="/api/status">/api/status</button>
         <button data-demo="/api/notices?limit=5">/api/notices?limit=5</button>
+        <button data-demo="/api/notices?scope=official&limit=5">/api/notices?scope=official</button>
         <button data-demo="/api/notices?type=important&limit=5">/api/notices?type=important</button>
         <button data-demo="/api/songs?member=tabi&limit=5">/api/songs?member=tabi</button>
         <button data-demo="/api/live/chat-stats">/api/live/chat-stats</button>
@@ -198,26 +202,31 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
     <p class="sub">모든 응답은 UTF-8 JSON이고, 실패하면 <code>ok: false</code>와 <code>error.code</code>를 돌려줍니다.</p>
 
     <div class="endpoint">
-      <h3>멤버 카페 공지</h3>
+      <h3>카페 공지</h3>
       <div class="path"><span class="method">GET</span><code>/api/notices</code></div>
-      <p class="desc">15명 멤버의 카페 게시판에서 최근 글을 모아 최신 순으로 돌려줍니다. 한 번에 최대 50건입니다. 공개 글은 본문 앞부분을 <code>preview</code>에 함께 담고, 회원 전용 글은 <code>null</code>로 둡니다. 제목·본문·오늘 일정에서 읽은 방송 예정 시각은 <code>broadcastTime</code>(24시간제 <code>HH:MM</code>, 없으면 <code>null</code>)에, 오늘 휴방·결방 여부는 <code>dayOff</code>에, 휴방 날짜 문구는 <code>dayOffLabel</code>(예: <code>18~20일 휴방</code>, <code>내일 휴방</code>, 없으면 <code>null</code>)에 담습니다. 날짜가 붙은 휴방이 오늘이 아니면 <code>dayOff</code>는 <code>false</code>이고 <code>dayOffLabel</code>에 그 날짜가 남습니다.</p>
+      <p class="desc">기본으로는 15명 멤버의 카페 게시판에서 최근 글을 모아 최신 순으로 돌려줍니다. <code>scope=official</code> 이면 스텔라이브 공식 공지사항 게시판(menuId <code>130</code>)만, <code>scope=all</code> 이면 둘을 함께 돌려줍니다. 한 번에 최대 50건입니다. 공개 글은 본문 앞부분을 <code>preview</code>에 함께 담고, 회원 전용 글은 <code>null</code>로 둘니다. 제목·본문·오늘 일정에서 읽은 방송 예정 시각은 <code>broadcastTime</code>(24시간제 <code>HH:MM</code>, 없으면 <code>null</code>)에, 오늘 휴방·결방 여부는 <code>dayOff</code>에, 휴방 날짜 문구는 <code>dayOffLabel</code>(예: <code>18~20일 휴방</code>, <code>내일 휴방</code>, 없으면 <code>null</code>)에 담습니다. 날짜가 붙은 휴방이 오늘이 아니면 <code>dayOff</code>는 <code>false</code>이고 <code>dayOffLabel</code>에 그 날짜가 남습니다.</p>
       <table>
         <tr><th>파라미터</th><th>설명</th></tr>
-        <tr><td><code>member</code></td><td>멤버 ID로 거르기 (<code>tabi</code>, <code>hina</code> …)</td></tr>
+        <tr><td><code>scope</code></td><td><code>members</code>(기본, 멤버 게시판만) · <code>official</code>(스텔라이브 공지사항 게시판만) · <code>all</code>(둘 다)</td></tr>
+        <tr><td><code>member</code></td><td>멤버 ID로 거르기 (<code>tabi</code>, <code>hina</code> …). <code>scope=official</code> 과는 함께 쓸 수 없습니다</td></tr>
         <tr><td><code>limit</code></td><td>개수. 기본 20, 최대 50</td></tr>
         <tr><td><code>keyword</code></td><td>제목에 포함된 낱말로 거르기</td></tr>
         <tr><td><code>type</code></td><td><code>important</code> 또는 <code>urgent</code></td></tr>
         <tr><td><code>pretty</code></td><td><code>1</code>이면 들여쓴 JSON</td></tr>
       </table>
+      <p class="desc">공식 공지사항 게시판 글은 같은 공지 모양에 <code>memberId: "official"</code>, <code>memberName: "스텔라이브"</code>, <code>source: "official"</code>, <code>menuId: 130</code> 으로 붙습니다. 멤버 게시판 글은 <code>source: "member"</code> 와 그 멤버의 <code>menuId</code> 입니다.</p>
       <pre class="small"><span class="c">// GET /api/notices?member=tabi&limit=2</span>
 {
   <span class="k">"ok"</span>: <span class="n">true</span>,
   <span class="k">"count"</span>: <span class="n">2</span>,
+  <span class="k">"scope"</span>: <span class="s">"members"</span>,
   <span class="k">"notices"</span>: [
     {
       <span class="k">"id"</span>: <span class="s">"1164636"</span>,
       <span class="k">"memberId"</span>: <span class="s">"tabi"</span>,
       <span class="k">"memberName"</span>: <span class="s">"아라하시 타비"</span>,
+      <span class="k">"source"</span>: <span class="s">"member"</span>,
+      <span class="k">"menuId"</span>: <span class="n">152</span>,
       <span class="k">"title"</span>: <span class="s">"냐 카페공지 어디가써ㅡㅡ"</span>,
       <span class="k">"url"</span>: <span class="s">"https://cafe.naver.com/tteokbokk1/1164636"</span>,
       <span class="k">"menuName"</span>: <span class="s">"⭐│타비"</span>,
@@ -236,7 +245,7 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
     <div class="endpoint">
       <h3>중요 공지</h3>
       <div class="path"><span class="method">GET</span><code>/api/notices/important</code><span class="alias">= /api/notices?type=important</span></div>
-      <p class="desc">제목에서 휴방·결방·시간 변경·지각·조기종료·합방·공지·일정·뱅온 표현을 찾아 태그를 붙이고, 그중 중요한 글만 남깁니다. <code>?type=urgent</code>는 일정이 흔들리는 글(휴방·결방·시간변경·지각·조기종료)만 남깁니다.</p>
+      <p class="desc">제목에서 휴방·결방·시간 변경·지각·조기종료·합방·공지·일정·뱅온 표현을 찾아 태그를 붙이고, 그중 중요한 글만 남깁니다. <code>?type=urgent</code>는 일정이 흔들리는 글(휴방·결방·시간변경·지각·조기종료)만 남깁니다. <code>scope</code> 도 같이 쓸 수 있습니다.</p>
       <table>
         <tr><th>태그</th><th>읽는 표현</th></tr>
         <tr><td><code>휴방</code></td><td>휴방, 휴뱅, 류방, 쉬는 날</td></tr>
@@ -371,7 +380,7 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
 
   <section id="members">
     <h2><span class="num">03</span>멤버</h2>
-    <p class="sub">활동 14명과 설립자 강지, 모두 15명입니다.</p>
+    <p class="sub">활동 14명과 설립자 강지, 모두 15명입니다. 스텔라이브 공식 공지사항 게시판(menuId <code>130</code>)은 멤버 밖의 게시판이라 <code>/api/notices?scope=official</code> 로 따로 받습니다.</p>
     <table class="members">
       <tr><th>ID</th><th>이름</th><th>기수</th><th>치지직</th><th>공지 출처</th></tr>
 ${memberRows}

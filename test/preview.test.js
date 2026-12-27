@@ -257,3 +257,32 @@ test("본문에서 찾은 방송 시각·휴방을 공지에 합치고 제목 �
   assert.equal(result[2].dayOff, true);
   assert.equal(notices[0].broadcastTime, null, "원본은 그대로");
 });
+
+test("본문이 빈 공개 글과 회원 전용 글은 모두 preview null 이지만 previewLocked 로 갈린다", async () => {
+  const emptyFetch = async () => stubResponse(articlePayload({ contentHtml: "<p>\u200b</p>" }));
+  const empty = await fetchArticlePreview("910", { fetchImpl: emptyFetch });
+  assert.deepEqual(empty, { preview: null, locked: false, broadcastTime: null, dayOff: false, dayOffLabel: null });
+
+  const nullBody = await fetchArticlePreview("911", {
+    fetchImpl: async () => stubResponse(articlePayload({ contentHtml: null })),
+  });
+  assert.equal(nullBody.preview, null);
+  assert.equal(nullBody.locked, false);
+
+  const lockedFetch = async () => stubResponse(lockedArticlePayload(), { ok: false, status: 401 });
+  const locked = await fetchArticlePreview("912", { fetchImpl: lockedFetch });
+  assert.equal(locked.preview, null);
+  assert.equal(locked.locked, true);
+
+  const notices = [
+    { id: "910", title: "빈 본문 공개 글", broadcastTime: null, dayOff: false, dayOffLabel: null },
+    { id: "912", title: "회원 전용 글", broadcastTime: null, dayOff: false, dayOffLabel: null },
+  ];
+  const withPreviews = await attachPreviews(notices, {
+    fetchImpl: async (url) => (url.includes("/articles/910") ? emptyFetch() : lockedFetch()),
+  });
+  assert.equal(withPreviews[0].preview, null);
+  assert.equal(withPreviews[0].previewLocked, undefined);
+  assert.equal(withPreviews[1].preview, null);
+  assert.equal(withPreviews[1].previewLocked, true);
+});

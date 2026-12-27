@@ -12,7 +12,7 @@
 
 | 경로 | 설명 |
 | --- | --- |
-| `GET /api/notices` | 15명 카페 게시판의 최근 글을 최신 순으로 (공개 글은 `preview` 에 본문 앞부분, 회원 전용 글은 `null` + 오늘 일정 `scheduleHint`, 방송 시각 `broadcastTime`) |
+| `GET /api/notices` | 카페 게시판의 최근 글을 최신 순으로 (기본은 15명 멤버 게시판만, `scope=official` 이면 스텔라이브 공식 공지사항 게시판. 공개 글은 `preview` 에 본문 앞부분, 회원 전용 글은 `null` + 오늘 일정 `scheduleHint`, 방송 시각 `broadcastTime`) |
 | `GET /api/notices/important` | 중요 공지만 (`/api/notices?type=important` 와 같음) |
 | `GET /api/status` | 오늘 방송 상태 (`/api/live-status` 와 같음) |
 | `GET /api/live/chat-stats` | 지금 생방 중인 멤버의 분당 채팅 수·화력 지수 |
@@ -33,19 +33,23 @@
 
 ```bash
 curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?member=tabi&limit=5"
+curl -s "https://stelnote-api.stelnote.workers.dev/api/notices?scope=official&limit=5"
 ```
 
 | 파라미터 | 기본 | 설명 |
 | --- | --- | --- |
-| `member` | 전체 | 멤버 ID (`tabi`, `hina`, `yuni`, …) |
+| `scope` | `members` | `members`(15명 멤버 게시판만) · `official`(스텔라이브 공식 공지사항 게시판만) · `all`(둘 다) |
+| `member` | 전체 | 멤버 ID (`tabi`, `hina`, `yuni`, …). `scope=official` 과는 같이 쓸 수 없습니다 |
 | `limit` | 20 | 1~50 |
 | `keyword` | | 제목에 포함된 낱말 |
 | `type` | | `important` · `urgent` |
 | `pretty` | | `1`이면 들여쓴 JSON |
 
-응답의 각 공지는 `id`, `memberId`, `memberName`, `title`, `url`, `menuName`, `timestamp`, `isImportant`, `tags`, `broadcastTime`, `dayOff`, `dayOffLabel` 를 갖습니다. 태그는 휴방, 결방, 시간변경, 지각, 조기종료, 합방, 뱅온, 일정, 공지 아홉 가지이고, `urgent` 는 이 중 일정이 흔들리는 다섯 가지(휴방·결방·시간변경·지각·조기종료)만 남깁니다.
+응답의 각 공지는 `id`, `memberId`, `memberName`, `source`, `menuId`, `title`, `url`, `menuName`, `timestamp`, `isImportant`, `tags`, `broadcastTime`, `dayOff`, `dayOffLabel` 를 갖습니다. 태그는 휴방, 결방, 시간변경, 지각, 조기종료, 합방, 뱅온, 일정, 공지 아홉 가지이고, `urgent` 는 이 중 일정이 흔들리는 다섯 가지(휴방·결방·시간변경·지각·조기종료)만 남깁니다. 응답 맨 위의 `scope` 는 이번 응답이 어느 범위인지(`members`·`official`·`all`) 알려 줍니다.
 
-`broadcastTime` 은 제목·본문(전체)·오늘 일정에서 읽은 방송 예정 시각을 24시간제 `HH:MM` 으로 담습니다(찾지 못하면 `null`). `08:30`·`오후 8시`·`저녁 9시 반` 같은 표현을 읽으며, 기준 없는 `8시`는 저녁 방송으로 보아 `20:00` 으로 적습니다. 정정·변경·취소 문맥(`7시 예정이 정정되어서 ... 오후 8시`, `7시 -> 8시`, `7시에서 8시로 변경`, `원래 7시였는데 8시`, `7시 취소하고 8시`)이 있으면 바뀐 뒤 시각을 쓰고, 그런 문맥이 없으면 첫 번째로 나온 시각을 씁니다. `dayOff` 는 제목·본문·일정이 오늘 휴방이나 결방을 말할 때 `true` 이고, 날짜·요일이 붙은 휴방(`18~20일`, `12/18`, `내일`, `모레`, `금요일` 등)이 오늘이 아니면 `false` 입니다. 이때 날짜 문구는 `dayOffLabel` 에 예: `18~20일 휴방`, `12/18 휴방`, `내일 휴방` 처럼 담고, 오늘 휴방이면 `오늘 휴방` 처럼 담습니다(휴방 이야기가 없으면 `null`).
+**공식 공지사항 게시판 (`scope=official`)** — 스텔라이브 카페의 `공지사항` 게시판(menuId `130`, 작성자 `스텔라이브`)입니다. 멤버 개인 게시판이 아니라서 기본 응답(`scope=members`)에는 섞이지 않고, `scope=official`(그 게시판만) 또는 `scope=all`(멤버 게시판과 함께)로 받습니다. 같은 공지 모양에 `memberId: "official"`, `memberName: "스텔라이브"`, `source: "official"`, `menuId: 130` 이 붙습니다. 멤버 게시판 글은 `source: "member"` 와 그 멤버의 `menuId` 입니다. 공식 공지도 전체공개 글이면 `preview` 가 붙고, 회원 전용 글이면 `preview: null` 과 `previewLocked: true` 입니다.
+
+`broadcastTime` 은 제목·본문(전체)·오늘 일정에서 읽은 방송 예정 시각을 24시간제 `HH:MM` 으로 담습니다(찾지 못하면 `null`). `08:30`·`오후 8시`·`저녁 9시 반` 같은 표현을 읽으며, 기준 없는 `8시`는 저녁 방송으로 보아 `20:00` 으로 적습니다. 정정·변경·취소 문맥(`7시 예정이 정정되어서 ... 오후 8시`, `7시 -> 8시`, `7시에서 8시로 변경`, `원래 7시였는데 8시`, `7시 취소하고 8시`)이 있으면 바뀐 뒤 시각을 쓰고, 그런 문맥이 없으면 첫 번째로 나온 시각을 씁니다. `dayOff` 는 제목·본문·일정이 오늘 휴방이나 결방을 말할 때 `true` 이고, 날짜·요일이 붙은 휴방(`18~20일`, `12/18`, `내일`, `모레`, `금요일` 등)이 오늘이 아니면 `false` 입니다. 이때 날짜 문구는 `dayOffLabel` 에 예: `18~20일 휴방`, `12/18 휴방`, `내일 휴방` 처럼 담고(항상 `휴방` 또는 `결방` 으로 끝납니다), 오늘 휴방이면 `오늘 휴방` 처럼 담습니다(휴방 이야기가 없으면 `null`).
 
 앞쪽 몇 건에는 `preview` 가 붙습니다. 공개 글은 본문 앞부분(3,500자, 문단·줄바꿈 유지), 회원 전용 글은 `preview: null` 과 `previewLocked: true` 입니다. 오늘(KST) 작성된 글에 `preview` 가 없으면 오늘 StelLight 일정을 한 줄로 정리한 `scheduleHint` 가 붙습니다(일정이 없으면 `null`). 예: `18:20 · 저챗 + 크랙 광고 방송 예정`, `오늘 휴방`, `오늘 방송 예정 (시간 미정)`. 일정은 [StelLight](https://stellight.fans)(MIT 라이선스) 공개 API에서 받아 2분 캐시하고, 실패하면 조용히 `null` 로 둡니다.
 
@@ -116,7 +120,7 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/songs?member=tabi&type=or
 
 ## 데이터
 
-- 카페: 네이버 카페 스텔라이브 공개 게시글 중 멤버 게시판(`⭐│…`) 14곳. 설립자 강지 게시판은 카페에 없어 공지 대상에서 빠집니다.
+- 카페: 네이버 카페 스텔라이브 공개 게시글 중 멤버 게시판(`⭐│…`) 14곳과 공식 공지사항 게시판(menuId `130`, `scope=official`). 설립자 강지 게시판은 카페에 없어 공지 대상에서 빠집니다.
 - StelLight: [stellight.fans](https://stellight.fans) 공개 일정 API. MIT 라이선스 오픈소스 팬 프로젝트([doras/stellight-api](https://github.com/doras/stellight-api))의 데이터를 오늘(KST) 일정에 한해 씁니다.
 - 치지직: `api.chzzk.naver.com` 공개 채널 API의 생방송 상세.
 - 곡: [스텔 노트](https://panda-lror7l.github.io/stelnote/)의 공개 곡 데이터.
@@ -132,6 +136,8 @@ npx wrangler deploy
 ```
 
 `/api/live/chat-stats` 는 채팅 화력을 모으는 수집기 주소를 `CLIP_BOT_STATS_URL` 시크릿으로 받습니다. 저장소에는 주소를 두지 않고, `wrangler secret put CLIP_BOT_STATS_URL` 로 넣습니다. 그 시크릿이 없으면 이 경로만 503 으로 답하고 나머지는 그대로 동작합니다.
+
+6시간마다 도는 API 스키마 감시(`scripts/check-schema.mjs`, `.github/workflows/api-schema-monitor.yml`)는 `/api/notices` 의 `broadcastTime`(24시간제 `HH:MM` 또는 `null`)·`dayOff`(boolean)·`dayOffLabel`(휴방·결방 라벨 또는 `null`)과 `scope=official`·`scope=all` 응답, 기본 응답에 공식 공지가 섞이지 않는 것까지 확인합니다.
 
 ## 문의
 

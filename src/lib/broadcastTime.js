@@ -179,7 +179,8 @@ function parseDateToken(match, today, followingText) {
     return { label: rel, isToday: target === today.ord };
   }
 
-  if (groups.dayRange && /^\s*(?:동안|간|차|째)/.test(followingText)) return null;
+  // "3일 동안" 같은 기간 표현은 날짜가 아니지만, "18~20일 동안" 처럼 범위가 있으면 날짜로 읽습니다.
+  if (groups.dayRange && /^\s*(?:동안|간|차|째)/.test(followingText) && !/[~\-–]/.test(raw)) return null;
 
   if (groups.mdKor) {
     const parsed = raw

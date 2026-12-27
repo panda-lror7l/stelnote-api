@@ -136,3 +136,129 @@ test("오늘 휴방과 다른 날 휴방이 함께 있으면 오늘 휴방을 �
   assert.equal(info.dayOff, true);
   assert.equal(info.dayOffLabel, "오늘 휴방");
 });
+
+test("정정·변경·취소·미루기 문맥이면 바뀐 뒤 시각을 고른다", () => {
+  assert.equal(extractBroadcastTime("7시 방송이 취소되고 9시에 켤게요"), "21:00");
+  assert.equal(extractBroadcastTime("9시 → 9시 30분으로 미뤄요"), "21:30");
+  assert.equal(extractBroadcastTime("저녁 8시에서 9시로 변경"), "21:00");
+  assert.equal(extractBroadcastTime("오후 8시 반 → 오후 9시"), "21:00");
+  assert.equal(extractBroadcastTime("7시에서 8시로 미뤄졌어요"), "20:00");
+  assert.equal(extractBroadcastTime("7시 예정이었는데 8시로 당겨졌어요"), "20:00");
+  assert.equal(extractBroadcastTime("원래 8시였는데 7시로 앞당겨요"), "19:00");
+  assert.equal(extractBroadcastTime("10시 -> 9시 반"), "21:30");
+  assert.equal(extractBroadcastTime("밤 11시에서 다음날 새벽 1시로 변경"), "01:00");
+  assert.equal(extractBroadcastTime("오후 8시 30분 -> 오후 9시 30분"), "21:30");
+  assert.equal(extractBroadcastTime("오후 8:30 -> 오후 9:00"), "21:00");
+  assert.equal(extractBroadcastTime("8시 30분 방송 -> 9시"), "21:00");
+  // 정정 문맥이 없으면 뒤에 나온 시각으로 넘어가지 않습니다.
+  assert.equal(extractBroadcastTime("오늘 8시 방송! 9시에 다른 게임도 해요"), "20:00");
+});
+
+test("반은 30분으로 읽고 24시간 표기와 오전·오후를 갈라 읽는다", () => {
+  assert.equal(extractBroadcastTime("오전 10시 반"), "10:30");
+  assert.equal(extractBroadcastTime("오후 12시 반"), "12:30");
+  assert.equal(extractBroadcastTime("밤 12시 반"), "00:30");
+  assert.equal(extractBroadcastTime("9시반"), "21:30");
+  assert.equal(extractBroadcastTime("8시 반에"), "20:30");
+  assert.equal(extractBroadcastTime("19시"), "19:00");
+  assert.equal(extractBroadcastTime("19:30"), "19:30");
+  assert.equal(extractBroadcastTime("오전 7시"), "07:00");
+  assert.equal(extractBroadcastTime("오후 7시"), "19:00");
+  assert.equal(extractBroadcastTime("07시"), "07:00");
+  assert.equal(extractBroadcastTime("오전 12시"), "00:00");
+  assert.equal(extractBroadcastTime("20시 반"), "20:30");
+  assert.equal(extractBroadcastTime("13시 30분"), "13:30");
+  assert.equal(extractBroadcastTime("23시 반"), "23:30");
+  assert.equal(extractBroadcastTime("00시 30분"), "00:30");
+  assert.equal(extractBroadcastTime("23:59"), "23:59");
+  assert.equal(extractBroadcastTime("00:00"), "00:00");
+  // 잘못된 시각과 시각이 아닌 "반"은 null 입니다.
+  assert.equal(extractBroadcastTime("오후 13시"), null);
+  assert.equal(extractBroadcastTime("25시"), null);
+  assert.equal(extractBroadcastTime("24:00"), null);
+  assert.equal(extractBroadcastTime("반띵"), null);
+  assert.equal(extractBroadcastTime("반"), null);
+  assert.equal(extractBroadcastTime("저녁 반"), null);
+});
+
+test("여러 날에 걸친 휴방은 범위로 읽고 오늘 포함 여부로 dayOff 를 정한다", () => {
+  const at = (date) => Date.parse(`${date}T10:00:00+09:00`);
+  assert.deepEqual(extractDayOffInfo("12/18~20 휴방", { now: NOW }), {
+    dayOff: false,
+    dayOffLabel: "12/18~20 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("12/18~12/20 휴방", { now: NOW }), {
+    dayOff: false,
+    dayOffLabel: "12/18~20 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("18일~20일은 휴방", { now: NOW }), {
+    dayOff: false,
+    dayOffLabel: "18~20일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("18~20일 동안 휴방", { now: NOW }), {
+    dayOff: false,
+    dayOffLabel: "18~20일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("18~20일 휴방", { now: at("2026-12-19") }), {
+    dayOff: true,
+    dayOffLabel: "18~20일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("12/18~20 휴방", { now: at("2026-12-19") }), {
+    dayOff: true,
+    dayOffLabel: "12/18~20 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("18~20일 휴방", { now: at("2026-12-21") }), {
+    dayOff: false,
+    dayOffLabel: "18~20일 휴방",
+  });
+  // 해가 바뀌는 범위도 이어서 읽습니다.
+  assert.deepEqual(extractDayOffInfo("12월 30일~1월 2일 휴방", { now: at("2026-12-31") }), {
+    dayOff: true,
+    dayOffLabel: "12월 30일~1월 2일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("12월 30일~1월 2일 휴방", { now: at("2027-01-02") }), {
+    dayOff: true,
+    dayOffLabel: "12월 30일~1월 2일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("12월 30일~1월 2일 휴방", { now: at("2027-01-03") }), {
+    dayOff: false,
+    dayOffLabel: "12월 30일~1월 2일 휴방",
+  });
+});
+
+test("요일·주말 휴방은 그 날에만 dayOff 를 true 로 두고 결방 문구도 읽는다", () => {
+  const at = (date) => Date.parse(`${date}T10:00:00+09:00`);
+  assert.deepEqual(extractDayOffInfo("이번 주 금요일 휴방", { now: NOW }), {
+    dayOff: false,
+    dayOffLabel: "이번 주 금요일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("이번 주 금요일 휴방", { now: at("2026-12-18") }), {
+    dayOff: true,
+    dayOffLabel: "이번 주 금요일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("다음 주 월요일 휴방", { now: at("2026-12-21") }), {
+    dayOff: false,
+    dayOffLabel: "다음 주 월요일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("주말 휴방", { now: NOW }), { dayOff: false, dayOffLabel: "주말 휴방" });
+  assert.deepEqual(extractDayOffInfo("주말 휴방", { now: at("2026-12-19") }), { dayOff: true, dayOffLabel: "주말 휴방" });
+  assert.deepEqual(extractDayOffInfo("이번 주 주말 휴방", { now: at("2026-12-20") }), {
+    dayOff: true,
+    dayOffLabel: "이번 주 주말 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("오늘 결방", { now: NOW }), { dayOff: true, dayOffLabel: "오늘 결방" });
+  assert.deepEqual(extractDayOffInfo("내일 결방", { now: NOW }), { dayOff: false, dayOffLabel: "내일 결방" });
+  assert.deepEqual(extractDayOffInfo("결방합니다", { now: NOW }), { dayOff: true, dayOffLabel: "오늘 결방" });
+  // 오늘 휴방 표현과 내일 방송 시각이 섞여도 오늘 휴방을 우선합니다.
+  assert.deepEqual(extractBroadcastInfo("오늘은 휴방이고 내일은 8시 방송", { now: NOW }), {
+    broadcastTime: "20:00",
+    dayOff: true,
+    dayOffLabel: "오늘 휴방",
+  });
+  // 오늘 방송 시각과 다른 날 휴방은 따로 담습니다.
+  assert.deepEqual(extractBroadcastInfo("18~20일은 휴방이고 오늘 7시 반 방송!", { now: NOW }), {
+    broadcastTime: "19:30",
+    dayOff: false,
+    dayOffLabel: "18~20일 휴방",
+  });
+});
