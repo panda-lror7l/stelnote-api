@@ -299,7 +299,7 @@ components:
     ClipTag:
       name: tag
       in: query
-      description: primaryTag가 같거나 secondaryTags에 포함된 클립입니다. 사고/레전드는 사고%2F레전드로 인코딩할 수 있습니다.
+      description: primaryTag가 같거나 secondaryTags에 포함된 클립입니다. 사고/레전드·방종/인사처럼 /가 들어간 태그는 %2F로 인코딩할 수 있습니다.
       schema: {$ref: '#/components/schemas/ClipTag'}
     PageSize:
       name: limit
@@ -866,7 +866,7 @@ components:
       description: 다음 페이지가 없으면 null. 클라이언트는 해석하지 않고 그대로 전달합니다.
     ClipTag:
       type: string
-      enum: [노래, 게임, 토크, 합방, 사고/레전드, 기타]
+      enum: [노래, 게임, 토크, 합방, 사고/레전드, 방종/인사, 더빙/상황극, 이벤트/기념일, 기타]
     Clips:
       type: object
       required: [ok, count, nextCursor, clips]
@@ -906,6 +906,12 @@ components:
           then: {properties: {secondaryTags: {not: {contains: {const: 합방}}}}}
         - if: {properties: {primaryTag: {const: 사고/레전드}}}
           then: {properties: {secondaryTags: {not: {contains: {const: 사고/레전드}}}}}
+        - if: {properties: {primaryTag: {const: 방종/인사}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 방종/인사}}}}}
+        - if: {properties: {primaryTag: {const: 더빙/상황극}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 더빙/상황극}}}}}
+        - if: {properties: {primaryTag: {const: 이벤트/기념일}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 이벤트/기념일}}}}}
     Changelog:
       type: object
       required: [ok, count, nextCursor, changes]

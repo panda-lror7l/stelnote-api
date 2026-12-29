@@ -75,6 +75,21 @@ test("parseClipsQuery: 잘못된 파라미터", () => {
   });
 });
 
+test("parseClipsQuery: 새 태그(방종/인사·더빙/상황극·이벤트/기념일) 필터", () => {
+  for (const tag of ["방종/인사", "더빙/상황극", "이벤트/기념일"]) {
+    assert.equal(parseClipsQuery(params(`tag=${tag}`)).tag, tag);
+  }
+});
+
+test("normalizeClips: 새 태그 분류", () => {
+  const rows = normalizeClips([
+    { id: "new_001", memberIds: ["tabi"], title: "26.12.28 방종 뽀뽀", url: "https://example.org/clips/new1", publishedAt: "2026-01-05T00:00:00Z" },
+    { id: "new_002", memberIds: ["tabi"], title: "라이브 더빙", url: "https://example.org/clips/new2", publishedAt: "2026-01-05T00:00:00Z" },
+    { id: "new_003", memberIds: ["tabi"], title: "데뷔 3주년", url: "https://example.org/clips/new3", publishedAt: "2026-01-05T00:00:00Z" },
+  ]);
+  assert.deepEqual(rows.map((row) => row.primaryTag), ["방종/인사", "더빙/상황극", "이벤트/기념일"]);
+});
+
 test("listChanges: 정렬·필터·커서와 경로 불일치", () => {
   const changes = [
     { id: "c1", version: "2.0.0", publishedAt: "2026-01-01T00:00:00Z", kind: "added", breaking: false, paths: ["/api/clips"], summary: "하나" },

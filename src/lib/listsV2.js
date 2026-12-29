@@ -2,7 +2,7 @@
 import { findMember } from "../data/members.js";
 import { classifyClip } from "./classifyClip.js";
 
-export const CLIP_TAGS = ["노래", "게임", "토크", "합방", "사고/레전드", "기타"];
+export const CLIP_TAGS = ["노래", "게임", "토크", "합방", "사고/레전드", "방종/인사", "더빙/상황극", "이벤트/기념일", "기타"];
 export const CHANGE_KINDS = ["added", "changed", "deprecated", "removed", "fixed"];
 export const LIST_MAX_LIMIT = 50;
 export const LIST_DEFAULT_LIMIT = 20;
@@ -50,7 +50,7 @@ export function parseClipsQuery(params) {
 
   const tag = (params.get("tag") || "").trim();
   if (tag && !CLIP_TAGS.includes(tag)) {
-    return { error: { code: "invalid_tag", message: "tag 는 노래, 게임, 토크, 합방, 사고/레전드, 기타 중 하나만 쓸 수 있습니다." } };
+    return { error: { code: "invalid_tag", message: "tag 는 노래, 게임, 토크, 합방, 사고/레전드, 방종/인사, 더빙/상황극, 이벤트/기념일, 기타 중 하나만 쓸 수 있습니다." } };
   }
 
   const limit = parseLimit(params);
