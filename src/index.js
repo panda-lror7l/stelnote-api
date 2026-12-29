@@ -6,6 +6,7 @@ import { buildStatus } from "./lib/status.js";
 import { loadLiveStats, selectMember } from "./lib/livestats.js";
 import { loadMaintenance } from "./lib/maintenance.js";
 import { renderGuide } from "./lib/guide.js";
+import { handleV2 } from "./lib/v2.js";
 import {
   CORS_HEADERS,
   SECURITY_HEADERS,
@@ -84,7 +85,7 @@ async function noticesPayload(url, forcedType) {
     ok: true,
     count: Math.min(filtered.length, parsed.limit),
     total: filtered.length,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(Date.now()).toISOString(),
     scope: parsed.scope,
     member: parsed.member?.id || null,
     type: forcedType || parsed.type || null,
@@ -165,6 +166,10 @@ async function handle(request, env, ctx) {
 
 export default {
   async fetch(request, env, ctx) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/v2" || pathname.startsWith("/v2/")) {
+      return handleV2(request, env, ctx);
+    }
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...CORS_HEADERS, ...SECURITY_HEADERS } });
     }
@@ -173,12 +178,12 @@ export default {
     }
     try {
       return await handle(request, env, ctx);
-    } catch (error) {
+    } catch {
+      // 외부 오류 원문은 응답에 싣지 않습니다.
       return errorResponse(
         502,
         "upstream_error",
-        "원본 데이터를 받아오지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
-        { detail: String(error && error.message ? error.message : error).slice(0, 180) }
+        "원본 데이터를 받아오지 못했습니다. 잠시 뒤 다시 시도해 주세요."
       );
     }
   },

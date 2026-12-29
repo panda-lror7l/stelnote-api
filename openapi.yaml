@@ -1,0 +1,927 @@
+openapi: 3.1.0
+info:
+  title: 스텔노트 팬 API v2
+  version: 2.0.0-draft.1
+  description: |-
+    스텔노트는 팬이 만든 비공식 프로젝트입니다. 방송 상태, 공지, 곡, 클립, 변경 이력을 제공합니다.
+    경로는 서버 URL 뒤에 붙입니다. 쿼리 값은 UTF-8로 인코딩합니다.
+    GET과 같은 경로에서 HEAD는 본문 없이 같은 상태와 메타데이터를 제공합니다.
+    OPTIONS는 CORS 사전 요청에 204로 응답합니다. 오류 본문은 RFC 9457을 따릅니다.
+    count는 반환한 항목 수, total은 필터 후 페이지를 자르기 전의 항목 수입니다.
+  contact:
+    email: stelnote@yongji.is-a.dev
+servers:
+  - url: https://stelnote-api.stelnote.workers.dev/v2
+    description: v2 제안 주소
+paths:
+  /api:
+    get:
+      operationId: getIndex
+      summary: 엔드포인트 색인과 점검 상태
+      description: 점검 정보를 읽지 못하면 200과 함께 maintenance.active=false, source=unavailable을 반환합니다.
+      x-cache-ttl-seconds: 300
+      parameters:
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 엔드포인트 색인과 점검 상태 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache300'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Index'}
+        '304': {$ref: '#/components/responses/NotModified300'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+  /api/members:
+    get:
+      operationId: listMembers
+      summary: 멤버 ID와 프로필
+      description: members 배열의 id를 member 필터에 사용합니다.
+      x-cache-ttl-seconds: 86400
+      parameters:
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 멤버 ID와 프로필 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache86400'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Members'}
+        '304': {$ref: '#/components/responses/NotModified86400'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+  /api/status:
+    get:
+      operationId: getStatus
+      summary: 방송일 기준 멤버 상태
+      description: 방송일은 한국 시각 06:00부터 다음 날 06:00 직전까지입니다. LIVE, ENDED_TODAY, DAY_OFF, OFF_AIR_NOTICE, STANDBY 순으로 판정합니다.
+      x-cache-ttl-seconds: 45
+      parameters:
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 방송일 기준 멤버 상태 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache45'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Status'}
+        '304': {$ref: '#/components/responses/NotModified45'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+  /api/live/chat-stats:
+    get:
+      operationId: getChatStats
+      summary: 생방송 채팅 통계
+      description: 화력 지수, 분당 채팅 수 내림차순 후 이름순입니다. member 선택 시 liveCount와 summary를 다시 계산하고 monitored는 유지합니다. 생방송이 없으면 200과 빈 members를 반환합니다.
+      x-cache-ttl-seconds: 20
+      parameters:
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 생방송 채팅 통계 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache20'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChatStats'}
+        '304': {$ref: '#/components/responses/NotModified20'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/ChatUnavailable'}
+        '503': {$ref: '#/components/responses/ChatNotReady'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+  /api/notices:
+    get:
+      operationId: listNotices
+      summary: 카페 공지
+      description: 게시글 id로 중복을 제거하고 최신순으로 정렬합니다. scope=official과 member를 함께 쓰면 400입니다. scope=all에서 member를 지정하면 해당 멤버 글만 남습니다.
+      x-cache-ttl-seconds: 45
+      parameters:
+        - $ref: '#/components/parameters/Scope'
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/NoticeLimit'
+        - $ref: '#/components/parameters/Keyword'
+        - $ref: '#/components/parameters/NoticeType'
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 카페 공지 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache45'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Notices'}
+        '304': {$ref: '#/components/responses/NotModified45'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+  /api/songs:
+    get:
+      operationId: listSongs
+      summary: 최근 공개 곡
+      description: 발매일 내림차순이며 날짜 미상은 마지막입니다. 단체곡은 memberIds에 포함된 각 멤버로 검색할 수 있습니다.
+      x-cache-ttl-seconds: 3600
+      parameters:
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/SongType'
+        - $ref: '#/components/parameters/SongLimit'
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 최근 공개 곡 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache3600'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Songs'}
+        '304': {$ref: '#/components/responses/NotModified3600'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+  /api/clips:
+    get:
+      operationId: listClips
+      summary: 자동 분류한 클립
+      description: memberIds 및 주·보조 태그를 대상으로 필터링합니다. publishedAt 내림차순, 동률이면 id 오름차순입니다.
+      x-cache-ttl-seconds: 45
+      parameters:
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/ClipTag'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 자동 분류한 클립 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache45'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Clips'}
+              examples:
+                sample: {$ref: '#/components/examples/Clips'}
+        '304': {$ref: '#/components/responses/NotModified45'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+  /api/changelog:
+    get:
+      operationId: listChanges
+      summary: API 변경 이력
+      description: 버전별 변경 내용을 publishedAt 내림차순, 동률이면 id 오름차순으로 제공합니다.
+      x-cache-ttl-seconds: 3600
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Pretty'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: API 변경 이력 조회 성공
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control: {$ref: '#/components/headers/Cache3600'}
+            Vary: {$ref: '#/components/headers/Vary'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Changelog'}
+              examples:
+                sample: {$ref: '#/components/examples/Changelog'}
+        '304': {$ref: '#/components/responses/NotModified3600'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '502': {$ref: '#/components/responses/Upstream'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        'default': {$ref: '#/components/responses/OtherProblem'}
+components:
+  parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: 현재 표현과 약한 비교로 일치하는 태그가 있거나 *이고 표현이 존재하면 304입니다.
+      schema: {type: string}
+      example: 'W/"sn2-bdf1a9"'
+    Pretty:
+      name: pretty
+      in: query
+      description: 1이면 JSON을 들여씁니다.
+      schema: {type: string, const: '1'}
+    Member:
+      name: member
+      in: query
+      description: /api/members에 있는 멤버 ID입니다. 모르는 ID는 400 unknown_member입니다.
+      schema: {type: string, minLength: 1}
+      example: tabi
+    Scope:
+      name: scope
+      in: query
+      schema: {type: string, enum: [members, official, all], default: members}
+    NoticeLimit:
+      name: limit
+      in: query
+      description: v1 호환을 위해 50을 넘는 양의 정수는 50으로 조정합니다.
+      schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+    SongLimit:
+      name: limit
+      in: query
+      description: v1 호환을 위해 77을 넘는 양의 정수는 77로 조정합니다.
+      schema: {type: integer, minimum: 1, maximum: 77, default: 20}
+    Keyword:
+      name: keyword
+      in: query
+      description: 앞뒤 공백을 제거한 뒤 대소문자를 구분하지 않고 공지 제목에서 찾습니다.
+      schema: {type: string}
+    NoticeType:
+      name: type
+      in: query
+      description: important는 isImportant=true, urgent는 휴방·결방·시간변경·지각·조기종료 중 하나 이상을 포함한 글입니다.
+      schema: {type: string, enum: [important, urgent]}
+    SongType:
+      name: type
+      in: query
+      schema: {type: string, enum: [original, cover]}
+    ClipTag:
+      name: tag
+      in: query
+      description: primaryTag가 같거나 secondaryTags에 포함된 클립입니다. 사고/레전드는 사고%2F레전드로 인코딩할 수 있습니다.
+      schema: {$ref: '#/components/schemas/ClipTag'}
+    PageSize:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+    Cursor:
+      name: cursor
+      in: query
+      description: 이전 응답의 nextCursor를 그대로 전달합니다. 첫 요청은 생략합니다. 다른 경로·필터 또는 유효하지 않은 커서는 400 invalid_cursor입니다.
+      schema: {type: string, minLength: 1}
+  headers:
+    ETag:
+      required: true
+      description: 선택된 표현의 약한 엔터티 태그
+      schema: {type: string}
+      example: 'W/"sn2-bdf1a9"'
+    Vary:
+      required: true
+      schema: {type: string, const: Accept-Encoding}
+    NoStore:
+      required: true
+      schema: {type: string, const: no-store}
+    RetryAfter:
+      description: 다음 요청까지 권장하는 대기 시간(초)
+      schema: {type: integer, minimum: 0}
+    Cache20:
+      required: true
+      schema: {type: string, const: 'public, max-age=20'}
+    Cache45:
+      required: true
+      schema: {type: string, const: 'public, max-age=45'}
+    Cache300:
+      required: true
+      schema: {type: string, const: 'public, max-age=300'}
+    Cache3600:
+      required: true
+      schema: {type: string, const: 'public, max-age=3600'}
+    Cache86400:
+      required: true
+      schema: {type: string, const: 'public, max-age=86400'}
+  responses:
+    NotModified20:
+      description: 표현이 변경되지 않았습니다. 본문 없이 저장된 응답을 재사용합니다.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Cache-Control: {$ref: '#/components/headers/Cache20'}
+        Vary: {$ref: '#/components/headers/Vary'}
+    NotModified45:
+      description: 표현이 변경되지 않았습니다. 본문 없이 저장된 응답을 재사용합니다.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Cache-Control: {$ref: '#/components/headers/Cache45'}
+        Vary: {$ref: '#/components/headers/Vary'}
+    NotModified300:
+      description: 표현이 변경되지 않았습니다. 본문 없이 저장된 응답을 재사용합니다.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Cache-Control: {$ref: '#/components/headers/Cache300'}
+        Vary: {$ref: '#/components/headers/Vary'}
+    NotModified3600:
+      description: 표현이 변경되지 않았습니다. 본문 없이 저장된 응답을 재사용합니다.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Cache-Control: {$ref: '#/components/headers/Cache3600'}
+        Vary: {$ref: '#/components/headers/Vary'}
+    NotModified86400:
+      description: 표현이 변경되지 않았습니다. 본문 없이 저장된 응답을 재사용합니다.
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Cache-Control: {$ref: '#/components/headers/Cache86400'}
+        Vary: {$ref: '#/components/headers/Vary'}
+    BadRequest:
+      description: 잘못된 요청
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 400}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/invalid_limit
+            title: 잘못된 요청
+            status: 400
+            detail: limit은 양의 정수여야 합니다.
+            code: invalid_limit
+            instance: /v2/occurrences/req-400
+    NotFound:
+      description: 경로를 찾을 수 없음
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 404}
+              code: {const: not_found}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/not_found
+            title: 경로를 찾을 수 없음
+            status: 404
+            detail: 색인에서 요청 경로를 확인해 주세요.
+            code: not_found
+            instance: /v2/occurrences/req-404
+    MethodNotAllowed:
+      description: 지원하지 않는 메서드
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Allow: {required: true, schema: {type: string, const: 'GET, HEAD, OPTIONS'}}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 405}
+              code: {const: method_not_allowed}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/method_not_allowed
+            title: 지원하지 않는 메서드
+            status: 405
+            detail: GET 또는 HEAD로 조회해 주세요.
+            code: method_not_allowed
+            instance: /v2/occurrences/req-405
+    Internal:
+      description: 요청 처리 실패
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 500}
+              code: {const: internal_error}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/internal_error
+            title: 요청 처리 실패
+            status: 500
+            detail: 잠시 후 다시 시도해 주세요.
+            code: internal_error
+            instance: /v2/occurrences/req-500
+    Upstream:
+      description: 원본 데이터 조회 실패
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 502}
+              code: {const: upstream_error}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/upstream_error
+            title: 원본 데이터 조회 실패
+            status: 502
+            detail: 원본 데이터를 불러오지 못했습니다.
+            code: upstream_error
+            instance: /v2/occurrences/req-502
+    ChatUnavailable:
+      description: 실시간 채팅 통계 이용 불가
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 502}
+              code: {const: live_stats_unavailable}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/live_stats_unavailable
+            title: 실시간 채팅 통계 이용 불가
+            status: 502
+            detail: 실시간 채팅 통계를 지금 불러오지 못했습니다.
+            code: live_stats_unavailable
+            instance: /v2/occurrences/req-502
+    ChatNotReady:
+      description: 실시간 채팅 통계 이용 불가
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 503}
+              code: {const: live_stats_unavailable}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/live_stats_unavailable
+            title: 실시간 채팅 통계 이용 불가
+            status: 503
+            detail: 실시간 채팅 통계를 준비 중입니다.
+            code: live_stats_unavailable
+            instance: /v2/occurrences/req-503
+    Unavailable:
+      description: 일시적으로 이용 불가
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+            properties:
+              status: {const: 503}
+              code: {const: service_unavailable}
+          example:
+            type: https://stelnote-api.stelnote.workers.dev/v2/problems/service_unavailable
+            title: 일시적으로 이용 불가
+            status: 503
+            detail: 잠시 후 다시 시도해 주세요.
+            code: service_unavailable
+            instance: /v2/occurrences/req-503
+    OtherProblem:
+      description: 그 밖의 오류
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  examples:
+    Clips:
+      summary: 제목 자동 분류 예시
+      value:
+        ok: true
+        count: 1
+        nextCursor: null
+        clips:
+          - id: clip_001
+            memberIds: [tabi]
+            title: 노래하다가 터진 방송사고
+            url: https://example.org/clips/001
+            publishedAt: '2026-01-02T03:04:05Z'
+            primaryTag: 사고/레전드
+            secondaryTags: [노래]
+    Changelog:
+      summary: 변경 이력 작성 예시
+      value:
+        ok: true
+        count: 1
+        nextCursor: null
+        changes:
+          - id: change_001
+            version: 2.0.0-draft.1
+            publishedAt: '2026-01-02T03:04:05Z'
+            kind: added
+            breaking: false
+            paths: [/api/clips]
+            summary: 클립 목록에 주 태그와 보조 태그를 제공합니다.
+  schemas:
+    Count: {type: integer, minimum: 0}
+    Url: {type: string, format: uri}
+    MaybeUrl: {type: [string, 'null'], format: uri}
+    Time: {type: string, format: date-time}
+    MaybeTime: {type: [string, 'null'], format: date-time}
+    MaybeText: {type: [string, 'null']}
+    MemberIds:
+      type: array
+      items: {type: string, minLength: 1}
+      uniqueItems: true
+    Problem:
+      type: object
+      description: RFC 9457 문제 상세입니다. HTTP 상태와 status가 일치합니다. 분기는 type 또는 code를 사용합니다.
+      required: [type, title, status, detail, code]
+      properties:
+        type: {type: string, format: uri, description: 문제 종류를 식별하는 고정 URI}
+        title: {type: string, minLength: 1}
+        status: {type: integer, minimum: 400, maximum: 599}
+        detail: {type: string}
+        instance: {type: string, format: uri-reference, description: 개별 오류 발생 식별자}
+        code:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          examples: [invalid_scope, unknown_member, invalid_type, invalid_limit, invalid_tag, invalid_cursor, live_stats_unavailable]
+        errors:
+          type: array
+          items:
+            type: object
+            required: [name, reason]
+            properties:
+              name: {type: string}
+              reason: {type: string}
+    Index:
+      type: object
+      required: [ok, name, nameKo, version, maintenance, baseUrl, description, members, songs, endpoints, docs, source, disclaimer]
+      properties:
+        ok: {const: true}
+        name: {type: string, examples: [StelNote Fan API]}
+        nameKo: {type: string, examples: [스텔노트 팬 API]}
+        version: {type: string, examples: [2.0.0-draft.1]}
+        maintenance: {$ref: '#/components/schemas/Maintenance'}
+        baseUrl: {$ref: '#/components/schemas/Url', description: 버전 접두사를 포함하며 끝에 슬래시가 없는 주소}
+        description: {type: string}
+        members: {$ref: '#/components/schemas/Count'}
+        songs: {$ref: '#/components/schemas/Count'}
+        endpoints:
+          type: array
+          description: 색인 자체를 제외한 대표 경로별 한 항목
+          items:
+            type: object
+            required: [path, description]
+            properties:
+              path: {type: string, examples: [/api/clips]}
+              description: {type: string}
+              alias: {type: string, deprecated: true, description: 이전 색인 호환용 선택 필드}
+        docs: {$ref: '#/components/schemas/Url'}
+        source: {$ref: '#/components/schemas/Url'}
+        disclaimer: {type: string}
+    Maintenance:
+      type: object
+      required: [active, source]
+      properties:
+        active: {type: boolean}
+        source: {type: string, enum: [ok, unavailable]}
+        message: {type: string}
+        bots:
+          type: object
+          required: [all, stelnote, clip]
+          properties:
+            all: {$ref: '#/components/schemas/FeatureMap'}
+            stelnote: {$ref: '#/components/schemas/FeatureMap'}
+            clip: {$ref: '#/components/schemas/FeatureMap'}
+        updatedAt: {type: integer, format: int64, description: Unix 밀리초}
+      if:
+        properties: {source: {const: unavailable}}
+      then:
+        properties: {active: {const: false}}
+    FeatureMap:
+      type: object
+      description: 기능 이름을 키로 사용하는 점검 안내
+      additionalProperties:
+        type: object
+        required: [message, since]
+        properties:
+          message: {type: string}
+          since: {type: integer, format: int64, minimum: 0, description: Unix 밀리초. 미상은 0}
+    Members:
+      type: object
+      required: [ok, count, members]
+      properties:
+        ok: {const: true}
+        count: {$ref: '#/components/schemas/Count'}
+        members: {type: array, items: {$ref: '#/components/schemas/Member'}}
+    Member:
+      type: object
+      required: [id, name, nameEn, gen, unit, color, birthday, debut, chzzkUrl, hasCafeNotices]
+      properties:
+        id: {type: string, examples: [tabi]}
+        name: {type: string}
+        nameEn: {$ref: '#/components/schemas/MaybeText'}
+        gen: {type: string}
+        unit: {type: string}
+        color: {type: string}
+        birthday: {type: [string, 'null'], pattern: '^[0-9]{2}-[0-9]{2}$'}
+        debut: {type: [string, 'null'], format: date}
+        chzzkUrl: {$ref: '#/components/schemas/Url'}
+        hasCafeNotices: {type: boolean}
+    Status:
+      type: object
+      required: [ok, checkedAt, day, dayStartHour, summary, failures, members]
+      properties:
+        ok: {const: true}
+        checkedAt: {$ref: '#/components/schemas/Time'}
+        day: {type: string, format: date, description: 한국 시각에서 6시간을 뺀 날짜}
+        dayStartHour: {type: integer, const: 6}
+        summary:
+          type: object
+          required: [total, live, endedToday, dayOff, offAirNotice, standby, failed]
+          properties:
+            total: {$ref: '#/components/schemas/Count'}
+            live: {$ref: '#/components/schemas/Count'}
+            endedToday: {$ref: '#/components/schemas/Count'}
+            dayOff: {$ref: '#/components/schemas/Count'}
+            offAirNotice: {$ref: '#/components/schemas/Count'}
+            standby: {$ref: '#/components/schemas/Count'}
+            failed: {$ref: '#/components/schemas/Count', description: 실패한 조회 수. 상태별 합계와 별도로 집계}
+        failures:
+          type: array
+          items:
+            type: object
+            required: [memberId, kind, reason]
+            properties:
+              memberId: {type: string}
+              kind: {type: string, enum: [live, videos]}
+              reason: {type: string, description: 공개 가능한 실패 요약}
+        members: {type: array, items: {$ref: '#/components/schemas/MemberStatus'}}
+    MemberStatus:
+      type: object
+      required: [memberId, memberName, gen, color, status, chzzkUrl, live, ended, notice, noticeTag]
+      properties:
+        memberId: {type: string}
+        memberName: {type: string}
+        gen: {type: string}
+        color: {type: string}
+        status: {type: string, enum: [LIVE, ENDED_TODAY, DAY_OFF, OFF_AIR_NOTICE, STANDBY]}
+        chzzkUrl: {$ref: '#/components/schemas/Url'}
+        live:
+          type: [object, 'null']
+          description: LIVE일 때만 객체
+          required: [title, category, viewers, thumbnail, openedAt, adult]
+          properties:
+            title: {type: string}
+            category: {type: string}
+            viewers: {$ref: '#/components/schemas/Count'}
+            thumbnail: {$ref: '#/components/schemas/MaybeUrl'}
+            openedAt: {$ref: '#/components/schemas/MaybeTime'}
+            adult: {type: boolean}
+        ended:
+          type: [object, 'null']
+          description: ENDED_TODAY일 때 해당 방송일에 종료된 마지막 다시보기
+          required: [videoNo, title, category, durationSec, openedAt, endedAt, endedMs, url, thumbnail, readCount]
+          properties:
+            videoNo: {type: [integer, string, 'null']}
+            title: {type: string}
+            category: {type: string}
+            durationSec: {$ref: '#/components/schemas/Count'}
+            openedAt: {$ref: '#/components/schemas/MaybeTime'}
+            endedAt: {$ref: '#/components/schemas/Time'}
+            endedMs: {type: integer, format: int64}
+            url: {$ref: '#/components/schemas/MaybeUrl'}
+            thumbnail: {$ref: '#/components/schemas/MaybeUrl'}
+            readCount: {$ref: '#/components/schemas/Count'}
+        notice:
+          type: [object, 'null']
+          description: DAY_OFF 또는 OFF_AIR_NOTICE일 때만 공지 요약
+          required: [title, url, timestamp, tags]
+          properties:
+            title: {type: string}
+            url: {$ref: '#/components/schemas/Url'}
+            timestamp: {$ref: '#/components/schemas/MaybeTime'}
+            tags: {$ref: '#/components/schemas/NoticeTags'}
+        noticeTag: {type: [string, 'null'], enum: [휴방, 결방, null]}
+      oneOf:
+        - properties: {status: {const: LIVE}, live: {type: object}, ended: {type: 'null'}, notice: {type: 'null'}, noticeTag: {type: 'null'}}
+        - properties: {status: {const: ENDED_TODAY}, live: {type: 'null'}, ended: {type: object}, notice: {type: 'null'}, noticeTag: {type: 'null'}}
+        - properties: {status: {const: DAY_OFF}, live: {type: 'null'}, ended: {type: 'null'}, notice: {type: object}, noticeTag: {type: string}}
+        - properties: {status: {const: OFF_AIR_NOTICE}, live: {type: 'null'}, ended: {type: 'null'}, notice: {type: object}, noticeTag: {type: 'null'}}
+        - properties: {status: {const: STANDBY}, live: {type: 'null'}, ended: {type: 'null'}, notice: {type: 'null'}, noticeTag: {type: 'null'}}
+    FireIndex:
+      type: integer
+      minimum: 0
+      maximum: 100
+    ChatStats:
+      type: object
+      required: [ok, updatedAt, liveCount, monitored, windowSec, sampleSec, summary, members]
+      properties:
+        ok: {const: true}
+        updatedAt: {$ref: '#/components/schemas/Time'}
+        member: {type: string, description: 필터 사용 시에만 반환}
+        liveCount: {$ref: '#/components/schemas/Count'}
+        monitored: {$ref: '#/components/schemas/Count'}
+        windowSec: {$ref: '#/components/schemas/Count'}
+        sampleSec: {$ref: '#/components/schemas/Count'}
+        summary:
+          type: object
+          required: [liveCount, totalChatPerMin, hottest]
+          properties:
+            liveCount: {$ref: '#/components/schemas/Count'}
+            totalChatPerMin: {$ref: '#/components/schemas/Count'}
+            hottest:
+              type: [object, 'null']
+              required: [memberId, memberName, fireIndex]
+              properties:
+                memberId: {$ref: '#/components/schemas/MaybeText'}
+                memberName: {type: string}
+                fireIndex: {$ref: '#/components/schemas/FireIndex'}
+        members: {type: array, items: {$ref: '#/components/schemas/ChatMember'}}
+    ChatMember:
+      type: object
+      required: [memberId, memberName, color, title, category, viewers, chatPerMin, baselinePerMin, ratio, laughShare, donations, fireIndex, peaks, sampleSec, durationMin, startedAt, chzzkUrl]
+      properties:
+        memberId: {$ref: '#/components/schemas/MaybeText'}
+        memberName: {type: string}
+        color: {$ref: '#/components/schemas/MaybeText'}
+        title: {$ref: '#/components/schemas/MaybeText'}
+        category: {$ref: '#/components/schemas/MaybeText'}
+        viewers: {$ref: '#/components/schemas/Count'}
+        chatPerMin: {$ref: '#/components/schemas/Count', description: 최근 1분 기준 분당 채팅 수}
+        baselinePerMin: {$ref: '#/components/schemas/Count', description: 직전 2분 기준 분당 채팅 수}
+        ratio: {type: [number, 'null'], minimum: 0, description: 평소 대비 배수. 표본이 부족하면 null}
+        laughShare: {type: number, minimum: 0, maximum: 1}
+        donations: {$ref: '#/components/schemas/Count', description: 최근 1분 후원 건수}
+        fireIndex: {$ref: '#/components/schemas/FireIndex'}
+        peaks: {$ref: '#/components/schemas/Count'}
+        sampleSec: {$ref: '#/components/schemas/Count'}
+        durationMin: {$ref: '#/components/schemas/Count'}
+        startedAt: {$ref: '#/components/schemas/MaybeTime'}
+        chzzkUrl: {$ref: '#/components/schemas/MaybeUrl'}
+    Notices:
+      type: object
+      required: [ok, count, total, updatedAt, scope, member, type, failedMembers, notices]
+      properties:
+        ok: {const: true}
+        count: {$ref: '#/components/schemas/Count'}
+        total: {$ref: '#/components/schemas/Count', description: 수집한 최신 글 중 조건에 맞는 글 수}
+        updatedAt: {$ref: '#/components/schemas/Time'}
+        scope: {type: string, enum: [members, official, all]}
+        member: {$ref: '#/components/schemas/MaybeText'}
+        type: {type: [string, 'null'], enum: [important, urgent, null]}
+        failedMembers: {type: array, items: {type: string}, description: 읽지 못한 게시판의 ID 목록}
+        notices: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/Notice'}}
+    NoticeTags:
+      type: array
+      uniqueItems: true
+      items: {type: string, enum: [휴방, 결방, 시간변경, 지각, 조기종료, 합방, 뱅온, 일정, 공지]}
+    Notice:
+      type: object
+      required: [id, memberId, memberName, source, menuId, title, url, menuName, timestamp, timestampMs, isImportant, tags, broadcastTime, dayOff, dayOffLabel]
+      properties:
+        id: {type: string}
+        memberId: {type: string, description: 공지사항 게시판은 official}
+        memberName: {type: string}
+        source: {type: string, enum: [member, official], description: 원문 게시판 구분}
+        menuId: {type: [integer, 'null']}
+        title: {type: string}
+        url: {$ref: '#/components/schemas/Url'}
+        menuName: {type: string}
+        timestamp: {$ref: '#/components/schemas/MaybeTime'}
+        timestampMs: {type: [integer, 'null'], format: int64, description: timestamp와 같은 시각의 Unix 밀리초}
+        isImportant: {type: boolean, description: 태그가 하나 이상이면 true}
+        tags: {$ref: '#/components/schemas/NoticeTags'}
+        broadcastTime: {type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 한국 시각 HH:MM}
+        dayOff: {type: boolean}
+        dayOffLabel: {$ref: '#/components/schemas/MaybeText'}
+        preview: {type: [string, 'null'], maxLength: 3500, description: 미리보기를 조회하지 않은 글에서는 생략 가능}
+        previewLocked: {type: boolean, description: 회원 전용으로 확인된 경우 true. 생략은 잠금 여부 미표시}
+        scheduleHint: {$ref: '#/components/schemas/MaybeText', description: 한국 시각 오늘 작성된 글에 미리보기가 없을 때 제공 가능한 일정 안내}
+      if:
+        required: [previewLocked]
+        properties: {previewLocked: {const: true}}
+      then:
+        required: [preview]
+        properties: {preview: {type: 'null'}}
+    Songs:
+      type: object
+      required: [ok, count, total, songs]
+      properties:
+        ok: {const: true}
+        count: {$ref: '#/components/schemas/Count'}
+        total: {$ref: '#/components/schemas/Count'}
+        songs: {type: array, maxItems: 77, items: {$ref: '#/components/schemas/Song'}}
+    Song:
+      type: object
+      required: [id, title, artist, type, memberIds, group, releaseDate, themes, youtubeUrl, thumbnail]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        artist: {type: string}
+        type: {type: string, enum: [original, cover]}
+        memberIds: {$ref: '#/components/schemas/MemberIds'}
+        group: {type: boolean}
+        releaseDate: {type: [string, 'null'], format: date}
+        themes: {type: array, items: {type: string}}
+        youtubeUrl: {$ref: '#/components/schemas/Url'}
+        thumbnail: {$ref: '#/components/schemas/Url'}
+    NextCursor:
+      type: [string, 'null']
+      minLength: 1
+      description: 다음 페이지가 없으면 null. 클라이언트는 해석하지 않고 그대로 전달합니다.
+    ClipTag:
+      type: string
+      enum: [노래, 게임, 토크, 합방, 사고/레전드, 기타]
+    Clips:
+      type: object
+      required: [ok, count, nextCursor, clips]
+      properties:
+        ok: {const: true}
+        count: {$ref: '#/components/schemas/Count'}
+        nextCursor: {$ref: '#/components/schemas/NextCursor'}
+        clips: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/Clip'}}
+    Clip:
+      type: object
+      required: [id, memberIds, title, url, publishedAt, primaryTag, secondaryTags]
+      properties:
+        id: {type: string, minLength: 1}
+        memberIds: {$ref: '#/components/schemas/MemberIds'}
+        title: {type: string}
+        url: {$ref: '#/components/schemas/Url'}
+        publishedAt: {$ref: '#/components/schemas/Time'}
+        primaryTag: {$ref: '#/components/schemas/ClipTag', description: classifyClip(title)의 주 태그}
+        secondaryTags:
+          type: array
+          description: 주 태그를 제외한 점수순 보조 태그. 없으면 빈 배열
+          uniqueItems: true
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/ClipTag'
+            not: {const: 기타}
+      allOf:
+        - if: {properties: {primaryTag: {const: 기타}}}
+          then: {properties: {secondaryTags: {maxItems: 0}}}
+        - if: {properties: {primaryTag: {const: 노래}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 노래}}}}}
+        - if: {properties: {primaryTag: {const: 게임}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 게임}}}}}
+        - if: {properties: {primaryTag: {const: 토크}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 토크}}}}}
+        - if: {properties: {primaryTag: {const: 합방}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 합방}}}}}
+        - if: {properties: {primaryTag: {const: 사고/레전드}}}
+          then: {properties: {secondaryTags: {not: {contains: {const: 사고/레전드}}}}}
+    Changelog:
+      type: object
+      required: [ok, count, nextCursor, changes]
+      properties:
+        ok: {const: true}
+        count: {$ref: '#/components/schemas/Count'}
+        nextCursor: {$ref: '#/components/schemas/NextCursor'}
+        changes: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/Change'}}
+    Change:
+      type: object
+      required: [id, version, publishedAt, kind, breaking, paths, summary]
+      properties:
+        id: {type: string, minLength: 1}
+        version: {type: string, examples: [2.0.0]}
+        publishedAt: {$ref: '#/components/schemas/Time'}
+        kind: {type: string, enum: [added, changed, deprecated, removed, fixed]}
+        breaking: {type: boolean, description: 클라이언트 수정이 필요한 변경 여부}
+        paths: {type: array, uniqueItems: true, items: {type: string, pattern: '^/api(/|$)'}, description: 영향받는 경로. 빈 배열은 API 전체}
+        summary: {type: string, minLength: 1}

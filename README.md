@@ -7,6 +7,7 @@
 - 주소: `https://stelnote-api.stelnote.workers.dev`
 - 안내 페이지: 위 주소의 `/` (엔드포인트 설명과 바로 호출해 보는 데모)
 - API 색인: `/api`
+- v2 (병행 운영): `https://stelnote-api.stelnote.workers.dev/v2` · OpenAPI 3.1 명세 [`openapi.yaml`](openapi.yaml)
 
 ## 엔드포인트
 
@@ -103,6 +104,76 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/songs?member=tabi&type=or
 
 원곡 20곡과 커버 57곡, 모두 77곡입니다. `member`, `type`(`original`·`cover`), `limit`(기본 20, 최대 77)을 받습니다. 합방곡과 단체곡은 참여한 멤버 모두에게 들어갑니다.
 
+## v2 (병행 운영)
+
+기존 v1 주소와 응답 형식은 그대로 두고, `/v2` 아래에 v2 를 함께 제공합니다. 명세는 [OpenAPI 3.1 `openapi.yaml`](openapi.yaml) 에 있습니다.
+
+- 기본 주소: `https://stelnote-api.stelnote.workers.dev/v2` (예: `/v2/api/clips`)
+- 모든 성공 JSON 에 `ok: true` 가 있고, `pretty=1` 이면 들여쓴 JSON 으로 내려줍니다.
+- `GET` 외에 `HEAD`(본문 없이 같은 헤더)와 `OPTIONS`(CORS 사전 요청, 204)를 지원합니다.
+
+| 경로 (기본 주소 뒤) | 설명 | TTL |
+| --- | --- | ---: |
+| `GET /api` | 엔드포인트 색인과 점검 상태 | 300초 |
+| `GET /api/members` | 멤버 ID 와 프로필 | 1일 |
+| `GET /api/status` | 방송일(06:00 KST 기준) 멤버 상태 | 45초 |
+| `GET /api/live/chat-stats` | 생방송 채팅 통계 (`member`) | 20초 |
+| `GET /api/notices` | 카페 공지 (`scope`, `member`, `keyword`, `type`, `limit`) | 45초 |
+| `GET /api/songs` | 공개 곡 목록 (`member`, `type`, `limit`) | 1시간 |
+| `GET /api/clips` | 자동 분류 태그가 붙은 클립 목록 (`member`, `tag`, `limit`, `cursor`) | 45초 |
+| `GET /api/changelog` | API 변경 이력 (`limit`, `cursor`) | 1시간 |
+
+### ETag 와 조건부 GET
+
+v2 성공 응답에는 최종 JSON 바이트의 SHA-256 으로 만든 약한 `ETag`(`W/"sn2-…"`), `Cache-Control: public, max-age=…`, `Vary: Accept-Encoding` 이 붙습니다. 받은 `ETag` 를 `If-None-Match` 로 보내 표현이 그대로면 본문 없이 `304` 와 같은 `ETag`·`Cache-Control` 이 돌아옵니다.
+
+```bash
+curl -s -D - -o /dev/null "https://stelnote-api.stelnote.workers.dev/v2/api/notices?member=tabi"
+curl -s -o /dev/null -w "%{http_code}\n" -H 'If-None-Match: W/"sn2-…"' "https://stelnote-api.stelnote.workers.dev/v2/api/notices?member=tabi"
+```
+
+엣지 캐시에는 온전한 200 응답만 보관하고, 캐시 히트에서도 조건부 요청을 평가하며 `Cache-Control` 의 남은 유효 시간을 다시 계산해 내려줍니다. 오류 응답은 `304` 로 바꾸지 않습니다.
+
+### 오류 (RFC 9457)
+
+v2 오류는 모두 `Content-Type: application/problem+json` 과 `Cache-Control: no-store` 로 내려줍니다. HTTP 상태와 `status` 가 같고, `type` 은 오류 종류의 고정 URI, `code` 는 분기용 확장 필드입니다. 외부 오류 원문과 스택은 응답에 싣지 않습니다.
+
+```json
+{
+  "type": "https://stelnote-api.stelnote.workers.dev/v2/problems/invalid_limit",
+  "title": "잘못된 요청",
+  "status": 400,
+  "detail": "limit 은 1 이상 50 이하의 정수여야 합니다.",
+  "code": "invalid_limit",
+  "instance": "/v2/occurrences/…"
+}
+```
+
+- `400` — `unknown_member`, `invalid_scope`, `invalid_type`, `invalid_limit`, `invalid_tag`, `invalid_cursor`
+- `404` — `not_found` (v2 에는 v1 별칭 경로가 없고 대표 경로만 있습니다)
+- `405` — `method_not_allowed` (`Allow: GET, HEAD, OPTIONS` 포함)
+- `500` — `internal_error`
+- `502` / `503` — `upstream_error`, 채팅 통계는 `live_stats_unavailable` (503 에는 `Retry-After` 포함)
+
+### 클립과 변경 이력
+
+- `GET /v2/api/clips` — `tag` 는 `노래`, `게임`, `토크`, `합방`, `사고/레전드`, `기타` 중 하나이고 주 태그 또는 보조 태그에 있으면 걸립니다. `member` 와 함께 쓰면 둘 다 맞아야 합니다. `publishedAt` 내림차순, 같은 시각이면 `id` 오름차순이며 `limit` 은 1~50(기본 20)입니다. `limit+1` 개를 확인해 다음 항목이 있으면 마지막으로 반환한 항목 기준의 불투명한 `nextCursor` 를 주고, 다음 요청에 그대로 전달하면 이어서 조회합니다. 커서는 경로와 정규화한 필터에 묶여 있어 다른 필터에 쓰면 `400 invalid_cursor` 입니다.
+- 클립 태그는 클립 목록(`src/data/clips.js`)의 제목을 제목 분류기(`src/lib/classifyClip.js`)로 분류해 붙입니다. 목록은 `{ id, memberIds, title, url, publishedAt }` 항목을 채우면 그대로 응답에 반영되며, 현재는 비어 있어 `clips: []` 로 내려줍니다.
+- `GET /v2/api/changelog` — `{ id, version, publishedAt, kind, breaking, paths, summary }` 목록을 같은 커서 방식으로 내려줍니다. `kind` 는 `added`, `changed`, `deprecated`, `removed`, `fixed` 중 하나이고 `paths: []` 는 전체 경로에 적용됩니다.
+
+### 제목 분류기 (`classifyClip`)
+
+`src/lib/classifyClip.js` 의 `classifyClip(title)` 은 제목 문자열만으로 주 태그와 보조 태그(최대 2개)를 돌려주는 순수 ES 모듈입니다. 브라우저·Cloudflare Workers·Node.js 에서 외부 호출이나 별도 패키지 없이 동작합니다.
+
+```js
+import { classifyClip, scoreClip } from "./src/lib/classifyClip.js";
+
+classifyClip("노래하다가 터진 방송사고"); // { primaryTag: "사고/레전드", secondaryTags: ["노래"] }
+scoreClip("노래하다가 터진 방송사고");    // { "사고/레전드": 12, 합방: 0, 노래: 9, 게임: 0, 토크: 0 }
+```
+
+제목은 NFKC 정규화·소문자화 뒤 보이지 않는 구분 문자를 지우고 밑줄과 연속 공백을 공백 하나로 바꿉니다. 범주별 가중치 합이 4점 이상인 것만 태그가 되고, 동점은 `사고/레전드 → 합방 → 노래 → 게임 → 토크` 순이며, `기타` 의 보조 태그는 항상 빈 배열입니다. '노래방', '리그 오브 레전드', '종합방송', '게임 끝', '사고 싶다' 처럼 오탐이 나기 쉬운 표현은 범주별로 가려 냅니다. 회귀 테스트 25건은 `test/classifyClip.test.js` 에 있습니다.
+
 ## 캐시
 
 원본 서비스 호출을 줄이려고 응답과 외부 조회를 나눠 캐시합니다.
@@ -130,10 +201,16 @@ curl -s "https://stelnote-api.stelnote.workers.dev/api/songs?member=tabi&type=or
 
 ```bash
 npm install
-npm test          # node:test
+npm test          # node:test (v1·v2·분류기)
 npx wrangler dev  # 로컬 실행
 npx wrangler deploy
+
+# OpenAPI 3.1 명세·예시·분류기 검증
+python -m pip install PyYAML jsonschema openapi-spec-validator
+python scripts/validate-openapi.py
 ```
+
+`.github/workflows/test.yml` 은 `main` 에 푸시하거나 PR 을 열 때 `npm test` 와 `scripts/validate-openapi.py` 를 실행합니다.
 
 `/api/live/chat-stats` 는 채팅 화력을 모으는 수집기 주소를 `CLIP_BOT_STATS_URL` 시크릿으로 받습니다. 저장소에는 주소를 두지 않고, `wrangler secret put CLIP_BOT_STATS_URL` 로 넣습니다. 그 시크릿이 없으면 이 경로만 503 으로 답하고 나머지는 그대로 동작합니다.
 
