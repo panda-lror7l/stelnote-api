@@ -1,0 +1,41 @@
+name: 테스트 · OpenAPI 검증
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 저장소 받기
+        uses: actions/checkout@v4
+
+      - name: Node 준비
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Node 테스트
+        run: npm test
+
+      - name: Python 준비
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: OpenAPI 검증 도구 설치
+        run: python -m pip install PyYAML jsonschema openapi-spec-validator
+
+      - name: OpenAPI·분류기 검증
+        run: python scripts/validate-openapi.py
