@@ -3,7 +3,7 @@ export const CHANGELOG = [
   {
     id: "v2-draft-1-clips-data",
     version: "2.0.0-draft.1",
-    publishedAt: "2026-12-29T02:55:00.000Z",
+    publishedAt: "2026-12-29T02:15:00.000Z",
     kind: "changed",
     breaking: false,
     paths: ["/api/clips"],
