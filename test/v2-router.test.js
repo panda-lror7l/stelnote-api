@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import worker from "../src/index.js";
 import { article, articlePayload, cafePayload, stubResponse } from "./helpers.js";
+import { X_CLIPS_URL, clearClipsSourceMemo } from "../src/lib/clips.js";
+import { xClipsDoc } from "./fixtures/x-clips.js";
 
 const ORIGIN = "https://stelnote-api.stelnote.workers.dev";
 const nowMs = Date.parse("2026-12-13T22:00:00+09:00");
@@ -344,18 +346,152 @@ test("v2 chat-stats: 200 응답과 ETag 304", async () => {
   }
 });
 
-test("v2 clips·changelog: 빈 클립 목록·파라미터 오류·변경 이력 페이지네이션", async () => {
-  const empty = await call("/v2/api/clips");
-  assert.equal(empty.status, 200);
-  assert.equal(empty.headers.get("cache-control"), "public, max-age=45");
-  assert.deepEqual(await empty.json(), { ok: true, count: 0, nextCursor: null, clips: [] });
+test("v2 clips: 공개 X 클립 수집분 — 태그·필터·커서·ETag 304·HEAD", async () => {
+  clearClipsSourceMemo();
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async (url) => {
+    assert.equal(String(url), X_CLIPS_URL);
+    fetchCalls += 1;
+    return stubResponse(xClipsDoc);
+  };
+  try {
+    const res = await call("/v2/api/clips?limit=2");
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "application/json; charset=utf-8");
+    assert.equal(res.headers.get("cache-control"), "public, max-age=45");
+    assertSecurityHeaders(res);
+    const etag = res.headers.get("ETag");
+    assert.match(etag, /^W\/"sn2-[0-9a-f]{64}"$/);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.count, 2);
+    assert.ok(data.nextCursor);
+    assert.deepEqual(data.clips[0], {
+      id: "x-2137365615434412183",
+      memberIds: ["tabi"],
+      title: "#tabiclip 노래방에서 신곡 불러봄",
+      url: "https://x.com/fan_one/status/2137365615434412183",
+      publishedAt: "2026-12-28T01:50:47.000Z",
+      primaryTag: "노래",
+      secondaryTags: [],
+    });
+    assert.equal(data.clips[1].id, "x-2137000000000000002");
+    assert.deepEqual(data.clips[1].memberIds, ["mary", "toa", "hiyori"]);
+    assert.equal(data.clips[1].primaryTag, "기타");
+    assert.deepEqual(data.clips[1].secondaryTags, []);
+    assert.equal(fetchCalls, 1, "원본 수집분은 한 번만 읽는다");
 
+    const second = await call(`/v2/api/clips?limit=2&cursor=${data.nextCursor}`);
+    assert.equal(second.status, 200);
+    const page2 = await second.json();
+    assert.deepEqual(page2.clips.map((clip) => clip.id), ["x-2137000000000000003", "x-2137000000000000004"]);
+    assert.equal(page2.clips[0].primaryTag, "게임");
+    assert.deepEqual(page2.clips[0].secondaryTags, ["토크"]);
+    assert.equal(page2.clips[1].primaryTag, "사고/레전드");
+    assert.deepEqual(page2.clips[1].secondaryTags, ["노래"]);
+    assert.ok(page2.nextCursor);
+
+    const third = await call(`/v2/api/clips?limit=2&cursor=${page2.nextCursor}`);
+    const page3 = await third.json();
+    assert.deepEqual(page3.clips.map((clip) => clip.id), ["x-2137000000000000005"]);
+    assert.equal(page3.clips[0].primaryTag, "기타");
+    assert.equal(page3.clips[0].url, "https://x.com/i/web/status/2137000000000000005");
+    assert.equal(page3.nextCursor, null);
+
+    const tag = await call("/v2/api/clips?tag=노래");
+    assert.deepEqual((await tag.json()).clips.map((clip) => clip.id), ["x-2137365615434412183", "x-2137000000000000004"]);
+    const secondary = await call("/v2/api/clips?tag=토크");
+    assert.deepEqual((await secondary.json()).clips.map((clip) => clip.id), ["x-2137000000000000003"]);
+    const memberToa = await call("/v2/api/clips?member=toa");
+    assert.deepEqual((await memberToa.json()).clips.map((clip) => clip.id), ["x-2137000000000000002", "x-2137000000000000005"]);
+    const both = await call("/v2/api/clips?member=tabi&tag=노래");
+    assert.deepEqual((await both.json()).clips.map((clip) => clip.id), ["x-2137365615434412183", "x-2137000000000000004"]);
+    const none = await call("/v2/api/clips?member=hiyori&tag=노래");
+    assert.deepEqual((await none.json()).clips, []);
+    assert.equal(fetchCalls, 1);
+
+    const pretty = await call("/v2/api/clips?limit=1&pretty=1");
+    assert.equal(pretty.status, 200);
+    assert.match(await pretty.text(), /\n {2}"ok": true/);
+
+    const cached = await call("/v2/api/clips?limit=2", { headers: { "If-None-Match": etag } });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.body, null);
+    assert.equal(cached.headers.get("ETag"), etag);
+    assert.equal(cached.headers.get("cache-control"), "public, max-age=45");
+    assertSecurityHeaders(cached);
+
+    const head = await call("/v2/api/clips?limit=2", { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(head.body, null);
+    assert.equal(head.headers.get("ETag"), etag);
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearClipsSourceMemo();
+  }
+});
+
+test("v2 clips: 파라미터 오류는 원본 조회 전에 400, 원본 실패는 502 problem+json", async () => {
+  clearClipsSourceMemo();
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async (url) => {
+    fetchCalls += 1;
+    throw new Error(`connect failed ${url}?secret=1`);
+  };
+  try {
+    for (const [path, code] of [
+      ["/v2/api/clips?member=nobody", "unknown_member"],
+      ["/v2/api/clips?tag=음악", "invalid_tag"],
+      ["/v2/api/clips?limit=51", "invalid_limit"],
+      ["/v2/api/clips?limit=0", "invalid_limit"],
+      ["/v2/api/clips?cursor=AAAA", "invalid_cursor"],
+    ]) {
+      const bad = await call(path);
+      assert.equal(bad.status, 400, path);
+      assert.equal(bad.headers.get("content-type"), "application/problem+json");
+      assert.equal(bad.headers.get("cache-control"), "no-store");
+      assertSecurityHeaders(bad);
+      assert.equal((await bad.json()).code, code);
+    }
+    assert.equal(fetchCalls, 0, "잘못된 요청은 원본 수집분을 읽지 않는다");
+
+    const failed = await call("/v2/api/clips");
+    assert.equal(failed.status, 502);
+    assert.equal(failed.headers.get("content-type"), "application/problem+json");
+    assert.equal(failed.headers.get("cache-control"), "no-store");
+    assertSecurityHeaders(failed);
+    const text = await failed.text();
+    assert.doesNotMatch(text, /connect failed|secret|internal\.example/);
+    const body = JSON.parse(text);
+    assert.equal(body.status, 502);
+    assert.equal(body.code, "upstream_error");
+    assert.equal(body.title, "원본 데이터 조회 실패");
+    assert.equal(body.type, "https://stelnote-api.stelnote.workers.dev/v2/problems/upstream_error");
+    assert.match(body.instance, /^\/v2\/occurrences\//);
+    assert.equal(fetchCalls, 1);
+
+    // 커서 검증은 원본이 죽어 있어도 먼저 400 으로 끝난다.
+    const badCursor = await call("/v2/api/clips?cursor=AAAA");
+    assert.equal(badCursor.status, 400);
+    assert.equal((await badCursor.json()).code, "invalid_cursor");
+    assert.equal(fetchCalls, 1);
+
+    // 원본이 200 이 아닌 응답을 주어도 같은 502 problem+json 이다.
+    clearClipsSourceMemo();
+    globalThis.fetch = async () => ({ ok: false, status: 503, async json() { return {}; }, async text() { return "upstream down"; } });
+    const down = await call("/v2/api/clips");
+    assert.equal(down.status, 502);
+    assert.equal((await down.json()).code, "upstream_error");
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearClipsSourceMemo();
+  }
+});
+
+test("v2 changelog: 변경 이력 페이지네이션·파라미터 오류", async () => {
   for (const [path, code] of [
-    ["/v2/api/clips?member=nobody", "unknown_member"],
-    ["/v2/api/clips?tag=음악", "invalid_tag"],
-    ["/v2/api/clips?limit=51", "invalid_limit"],
-    ["/v2/api/clips?limit=0", "invalid_limit"],
-    ["/v2/api/clips?cursor=AAAA", "invalid_cursor"],
     ["/v2/api/changelog?limit=51", "invalid_limit"],
     ["/v2/api/changelog?cursor=AAAA", "invalid_cursor"],
   ]) {
@@ -373,7 +509,7 @@ test("v2 clips·changelog: 빈 클립 목록·파라미터 오류·변경 이력
   assert.equal(first.ok, true);
   assert.equal(first.count, 2);
   assert.ok(first.nextCursor);
-  assert.equal(first.changes[0].id, "v2-draft-1-head-options");
+  assert.equal(first.changes[0].id, "v2-draft-1-clips-data");
   for (const key of ["id", "version", "publishedAt", "kind", "breaking", "paths", "summary"]) {
     assert.ok(key in first.changes[0], key);
   }
@@ -390,7 +526,7 @@ test("v2 clips·changelog: 빈 클립 목록·파라미터 오류·변경 이력
 
   const res2 = await call("/v2/api/changelog?limit=50");
   const all = await res2.json();
-  assert.equal(all.count, 6);
+  assert.equal(all.count, 7);
   assert.equal(all.nextCursor, null);
   assert.ok(all.changes.every((change) => change.version === "2.0.0-draft.1"));
 });

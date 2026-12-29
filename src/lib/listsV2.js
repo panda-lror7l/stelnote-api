@@ -74,8 +74,8 @@ function compareTimeDescIdAsc(a, b) {
   return 0;
 }
 
-/** 원본 클립에 classifyClip(title) 결과를 붙이고 id 기준 중복을 제거합니다. */
-export function normalizeClips(rawClips = []) {
+/** 클립 모양을 맞추고 id 기준 중복을 제거해 최신순으로 정렬합니다. 태그는 아직 붙이지 않습니다. */
+function prepareClips(rawClips = []) {
   const seen = new Set();
   const rows = [];
   for (const item of Array.isArray(rawClips) ? rawClips : []) {
@@ -88,22 +88,27 @@ export function normalizeClips(rawClips = []) {
     if (seen.has(id)) continue;
     seen.add(id);
     const memberIds = [...new Set((Array.isArray(item.memberIds) ? item.memberIds : []).map((value) => String(value || "").trim()).filter(Boolean))];
-    rows.push({
-      id,
-      memberIds,
-      title,
-      url,
-      publishedAt: new Date(ms).toISOString(),
-      ...classifyClip(title),
-      ms,
-    });
+    rows.push({ id, memberIds, title, url, publishedAt: new Date(ms).toISOString(), ms });
   }
   rows.sort(compareTimeDescIdAsc);
   return rows;
 }
 
+/** 원본 클립에 classifyClip(title) 결과를 붙이고 id 기준 중복을 제거합니다. */
+export function normalizeClips(rawClips = []) {
+  return prepareClips(rawClips).map((row) => ({
+    id: row.id,
+    memberIds: row.memberIds,
+    title: row.title,
+    url: row.url,
+    publishedAt: row.publishedAt,
+    ...classifyClip(row.title),
+    ms: row.ms,
+  }));
+}
+
 export function listClips(rawClips, query) {
-  const rows = normalizeClips(rawClips);
+  const rows = prepareClips(rawClips);
   const base = {
     v: 1,
     p: "/api/clips",
@@ -122,9 +127,8 @@ export function listClips(rawClips, query) {
     afterId = data.i;
   }
 
-  const filtered = rows.filter((row) => {
+  const candidates = rows.filter((row) => {
     if (query.member && !row.memberIds.includes(query.member)) return false;
-    if (query.tag && row.primaryTag !== query.tag && !row.secondaryTags.includes(query.tag)) return false;
     if (afterMs !== null) {
       if (row.ms > afterMs) return false;
       if (row.ms === afterMs && !(row.id > afterId)) return false;
@@ -132,8 +136,22 @@ export function listClips(rawClips, query) {
     return true;
   });
 
-  const page = filtered.slice(0, query.limit);
-  const hasMore = filtered.length > query.limit;
+  // 분류는 실제로 필요한 항목만 합니다(태그 필터는 걸리는 만큼, 필터가 없으면 한 쪽 분량만).
+  const page = [];
+  let hasMore = false;
+  for (const row of candidates) {
+    let tags = null;
+    if (query.tag) {
+      tags = classifyClip(row.title);
+      if (tags.primaryTag !== query.tag && !tags.secondaryTags.includes(query.tag)) continue;
+    }
+    if (page.length >= query.limit) {
+      hasMore = true;
+      break;
+    }
+    page.push({ ...row, ...(tags || classifyClip(row.title)) });
+  }
+
   const last = page[page.length - 1];
   const nextCursor = hasMore && last ? encodeCursor({ ...base, s: last.publishedAt, i: last.id }) : null;
   const clips = page.map(({ ms, ...clip }) => clip);

@@ -1,6 +1,15 @@
 // v2 API 변경 이력. publishedAt 내림차순, 같은 시각이면 id 오름차순으로 내려줍니다.
 export const CHANGELOG = [
   {
+    id: "v2-draft-1-clips-data",
+    version: "2.0.0-draft.1",
+    publishedAt: "2026-12-29T02:55:00.000Z",
+    kind: "changed",
+    breaking: false,
+    paths: ["/api/clips"],
+    summary: "클립 목록에 공개 X 클립 해시태그 수집분(최근 30일)을 연결했습니다. 수집분은 하루 한 번 갱신되고, 원본을 읽지 못하면 502 upstream_error 로 답합니다.",
+  },
+  {
     id: "v2-draft-1-head-options",
     version: "2.0.0-draft.1",
     publishedAt: "2026-12-29T01:30:05.000Z",

@@ -7,8 +7,8 @@ import { buildStatus } from "./status.js";
 import { loadLiveStats, selectMember } from "./livestats.js";
 import { loadMaintenance } from "./maintenance.js";
 import { SECURITY_HEADERS } from "./http.js";
-import { CLIPS } from "../data/clips.js";
 import { CHANGELOG } from "../data/changelog.js";
+import { loadClipsSource } from "./clips.js";
 import { ttlByPath, success, problem, preflight, etagMatches, V2_CORS } from "./httpV2.js";
 import { parseClipsQuery, parseChangelogQuery, listClips, listChanges } from "./listsV2.js";
 
@@ -300,9 +300,11 @@ async function route(request, env, ctx) {
   if (rest === "/api/clips") {
     const parsed = parseClipsQuery(url.searchParams);
     if (parsed.error) return badRequest(request, parsed.error);
-    const listed = listClips(CLIPS, parsed);
-    if (listed.error) return badRequest(request, listed.error);
-    const payload = { ok: true, count: listed.clips.length, nextCursor: listed.nextCursor, clips: listed.clips };
+    // 커서 오류는 원본 수집분을 읽기 전에 400 으로 알려 줍니다.
+    if (parsed.cursor) {
+      const cursorCheck = listClips([], parsed);
+      if (cursorCheck.error) return badRequest(request, cursorCheck.error);
+    }
     return cachedSuccess(request, ctx, {
       path: "/api/clips",
       cacheParams: {
@@ -312,7 +314,25 @@ async function route(request, env, ctx) {
         cursor: parsed.cursor || undefined,
         ...prettyKey,
       },
-      produce: (req) => success(req, "/api/clips", payload),
+      produce: async (req) => {
+        const source = await loadClipsSource();
+        if (!source.ok) {
+          return problem(req, {
+            status: 502,
+            code: "upstream_error",
+            title: errorTitle(502),
+            detail: "클립 목록을 지금 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+          });
+        }
+        const listed = listClips(source.clips, parsed);
+        if (listed.error) return badRequest(req, listed.error);
+        return success(req, "/api/clips", {
+          ok: true,
+          count: listed.clips.length,
+          nextCursor: listed.nextCursor,
+          clips: listed.clips,
+        });
+      },
     });
   }
 

@@ -158,7 +158,7 @@ v2 오류는 모두 `Content-Type: application/problem+json` 과 `Cache-Control:
 ### 클립과 변경 이력
 
 - `GET /v2/api/clips` — `tag` 는 `노래`, `게임`, `토크`, `합방`, `사고/레전드`, `기타` 중 하나이고 주 태그 또는 보조 태그에 있으면 걸립니다. `member` 와 함께 쓰면 둘 다 맞아야 합니다. `publishedAt` 내림차순, 같은 시각이면 `id` 오름차순이며 `limit` 은 1~50(기본 20)입니다. `limit+1` 개를 확인해 다음 항목이 있으면 마지막으로 반환한 항목 기준의 불투명한 `nextCursor` 를 주고, 다음 요청에 그대로 전달하면 이어서 조회합니다. 커서는 경로와 정규화한 필터에 묶여 있어 다른 필터에 쓰면 `400 invalid_cursor` 입니다.
-- 클립 태그는 클립 목록(`src/data/clips.js`)의 제목을 제목 분류기(`src/lib/classifyClip.js`)로 분류해 붙입니다. 목록은 `{ id, memberIds, title, url, publishedAt }` 항목을 채우면 그대로 응답에 반영되며, 현재는 비어 있어 `clips: []` 로 내려줍니다.
+- 클립 목록은 공개 저장소 `panda-lror7l/chzzk-vod-worker` 의 `x-clips-data` 브랜치 `clips.json`(X 멤버 클립 해시태그 수집분, 최근 30일·하루 한 번 갱신)을 읽어 만듭니다. `src/lib/clips.js` 가 수집분을 `{ id, memberIds, title, url, publishedAt }` 로 다듬고(수집 때 붙은 멤버가 `memberIds` 맨 앞, 본문에 다른 멤버의 클립 해시태그가 있으면 함께 넣음), 제목은 `classifyClip(title)` 로 분류해 `primaryTag`·`secondaryTags` 를 붙입니다. 수집분은 엣지 캐시에 5분 보관하고 같은 격리 환경에서는 45초 동안 메모로 재사용하며, 원본을 읽지 못하면 하루 안의 마지막 수집분을 대신 쓰고 그것도 없으면 `502 upstream_error` problem+json 으로 답합니다.
 - `GET /v2/api/changelog` — `{ id, version, publishedAt, kind, breaking, paths, summary }` 목록을 같은 커서 방식으로 내려줍니다. `kind` 는 `added`, `changed`, `deprecated`, `removed`, `fixed` 중 하나이고 `paths: []` 는 전체 경로에 적용됩니다.
 
 ### 제목 분류기 (`classifyClip`)

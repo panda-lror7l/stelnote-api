@@ -189,7 +189,7 @@ paths:
     get:
       operationId: listClips
       summary: 자동 분류한 클립
-      description: memberIds 및 주·보조 태그를 대상으로 필터링합니다. publishedAt 내림차순, 동률이면 id 오름차순입니다.
+      description: X(트위터) 멤버 클립 해시태그 공개 수집분(최근 30일, 하루 한 번 갱신)을 씁니다. memberIds 및 주·보조 태그를 대상으로 필터링합니다. publishedAt 내림차순, 동률이면 id 오름차순입니다. 원본 수집분을 읽지 못하면 502 upstream_error를 반환합니다.
       x-cache-ttl-seconds: 45
       parameters:
         - $ref: '#/components/parameters/Member'
