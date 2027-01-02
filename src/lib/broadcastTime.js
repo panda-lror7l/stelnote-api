@@ -22,15 +22,17 @@ const KST_MS = 9 * 60 * 60 * 1000;
 const WEEKDAY = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 const WEEK_PREFIX = { "이번": 0, "다음": 1, "다다음": 2 };
 
-// 날짜 토큰: "내일", "오늘", "12월 18일~20일", "12/18", "18~20일", "금요일", "다음 주 월요일", "주말"
+// 날짜 토큰: "내일", "오늘", "추후", "12월 18일~20일", "12/18", "4,5일", "18~20일", "금요일", "다음 주 월요일", "주말", "다음 주"
 const DATE_TOKEN = new RegExp(
   [
-    "(?<rel>내일\\s*모레|내일모레|오늘|내일|모레|글피)",
+    "(?<rel>내일\\s*모레|내일모레|오늘|내일|모레|글피|추후)",
     "(?<mdKor>\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일?(?:\\s*[~\\-–]\\s*(?:\\d{1,2}\\s*월\\s*)?\\d{1,2}\\s*일?)?)",
     "(?<mdSlash>\\d{1,2}\\s*/\\s*\\d{1,2}(?:\\s*[~\\-–]\\s*(?:\\d{1,2}\\s*/\\s*)?\\d{1,2})?)",
+    "(?<dayList>\\d{1,2}\\s*(?:,\\s*\\d{1,2})+\\s*일)",
     "(?<dayRange>\\d{1,2}\\s*일?(?:\\s*[~\\-–]\\s*\\d{1,2}\\s*)?일)",
     "(?<weekday>(?:(?:이번|다음|다다음)\\s*주\\s*)?(?:월|화|수|목|금|토|일)\\s*(?:요일|욜)(?:\\s*[~\\-–]\\s*(?:월|화|수|목|금|토|일)\\s*(?:요일|욜))?)",
-    "(?<weekend>(?:(?:이번|다음|다다음)\\s*주\\s*)?주말)",
+    "(?<weekend>(?:(?:이번|다음|다다음)\\s*주\\s*)?주말|(?:이번|다음|다다음)\\s*주말)",
+    "(?<futureWeek>다음\\s*주|다다음\\s*주)",
   ].join("|"),
   "g"
 );
@@ -74,6 +76,42 @@ function collectTimes(text, pattern) {
     if (clock) found.push({ index: match.index, end: match.index + match[0].length, clock });
   }
   return found;
+}
+
+// 오늘 방송을 확정하는 표현 — 날짜 없는 휴방 언급이 있어도 오늘 방송이 잡혀 있으면
+// 그 휴방은 다른 날·향후 이야기로 보고 오늘 휴방으로 세지 않습니다.
+const TODAY_BROADCAST_WORD = /(?:오늘|오눌)[^\n.!?。]{0,6}(?:방송|라이브)/;
+const LATER_TODAY = /(?:좀\s*)?이따(?:가)?[^\n.!?。]{0,4}(?:봐|봬|만나|올게|갈게)/;
+const BROADCAST_AFTER_TIME = new RegExp(
+  "^\\s*(?:쯤)?\\s*(?:에|부터)?\\s*(?:[^\\n.!?。]{0,12})?(?:옵니다|옵니당|와요|와용|와영|올게요|올게용|올게|오깨요|오께요|오겠습니다|오겠숩니다|봬요|봬용|봐요|봐용|만나요|만나용|켤게요|켤게용|킬게요|킬게용|켜요|켜용|켜겠|방송합니다|방송할게요|방송할게용|시작합니다|시작할게요|갑니다|갑니당|어겠숩니다)"
+);
+const OTHER_DAY_BEFORE_TIME = /(?:내일|모레|글피|다음\s*주|다다음\s*주|이번\s*주|요일|주말|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일)/;
+
+function sentenceStartBefore(text, index) {
+  for (let i = index - 1; i >= 0; i--) {
+    if (".!?。\n".includes(text[i])) return i + 1;
+  }
+  return 0;
+}
+
+/** 제목·본문이 오늘 방송을 확정하는지 — "오늘 방송", "오후 9시에 옵니다/봬요/켜요", "좀 이따 봐요". */
+export function hasTodayBroadcastSignal(text) {
+  const value = String(text || "");
+  if (!value) return false;
+  if (TODAY_BROADCAST_WORD.test(value)) return true;
+  if (LATER_TODAY.test(value)) return true;
+  const times = [...collectTimes(value, KOREAN_TIME), ...collectTimes(value, COLON_TIME)].sort(
+    (a, b) => a.index - b.index
+  );
+  for (const time of times) {
+    const after = value.slice(time.end, time.end + 32);
+    if (!BROADCAST_AFTER_TIME.test(after)) continue;
+    // 같은 문장 앞쪽에 다른 날을 가리키는 말이 있으면 오늘 방송으로 보지 않습니다. (예: "내일 8시에 옵니다")
+    const before = value.slice(sentenceStartBefore(value, time.index), time.index);
+    if (OTHER_DAY_BEFORE_TIME.test(before)) continue;
+    return true;
+  }
+  return false;
 }
 
 // "7시 예정이 정정되어서 ... 8시", "7시 -> 8시", "7시에서 8시로 변경", "원래 7시였는데 8시" 처럼
@@ -174,6 +212,7 @@ function parseDateToken(match, today, followingText) {
 
   if (groups.rel) {
     const rel = raw.replace(/\s+/g, "");
+    if (rel === "추후") return { label: "추후", isToday: false };
     const offset = rel === "오늘" ? 0 : rel === "내일" ? 1 : rel === "모레" || rel === "내일모레" ? 2 : rel === "글피" ? 3 : 0;
     const target = today.ord + offset;
     return { label: rel, isToday: target === today.ord };
@@ -222,6 +261,27 @@ function parseDateToken(match, today, followingText) {
     else if (endMonthRaw !== month) label = `${month}/${startDay}~${endMonthRaw}/${endDay}`;
     else label = `${month}/${startDay}~${endDay}`;
     return { label, isToday };
+  }
+
+  if (groups.dayList) {
+    const days = raw.replace(/\s+/g, "").replace(/일$/, "").split(",").map(Number);
+    if (days.some((day) => !Number.isInteger(day) || day < 1 || day > 31)) return null;
+    let best = null;
+    let bestDistance = Infinity;
+    for (const monthOffset of [-1, 0, 1]) {
+      const base = new Date(Date.UTC(today.year, today.month - 1 + monthOffset, 1));
+      const year = base.getUTCFullYear();
+      const month = base.getUTCMonth() + 1;
+      const ords = days.map((day) => ordinal(year, month, day));
+      const distance = Math.min(...ords.map((ord) => Math.abs(ord - today.ord)));
+      const isToday = ords.includes(today.ord);
+      if (isToday || distance < bestDistance) {
+        best = { label: `${days.join(",")}일`, isToday };
+        bestDistance = distance;
+      }
+      if (isToday) break;
+    }
+    return best;
   }
 
   if (groups.dayRange) {
@@ -280,7 +340,7 @@ function parseDateToken(match, today, followingText) {
   }
 
   if (groups.weekend) {
-    const m = raw.replace(/\s+/g, " ").match(/^(?:(이번|다음|다다음)\s*주\s*)?주말$/);
+    const m = raw.replace(/\s+/g, " ").trim().match(/^(?:(이번|다음|다다음)\s*(?:주\s*)?)?주말$/);
     if (!m) return null;
     const prefix = m[1] || null;
     const daysSinceMon = (today.dow + 6) % 7;
@@ -291,6 +351,12 @@ function parseDateToken(match, today, followingText) {
     const isToday = today.ord >= start && today.ord <= end;
     const label = `${prefix ? `${prefix} 주 ` : ""}주말`;
     return { label, isToday };
+  }
+
+  if (groups.futureWeek) {
+    const m = raw.replace(/\s+/g, " ").trim().match(/^(다음|다다음)\s*주$/);
+    if (!m) return null;
+    return { label: `${m[1]} 주`, isToday: false };
   }
 
   return null;
@@ -319,9 +385,32 @@ function dateTokensIn(segment, today) {
     }
     const following = segment.slice(match.index + match[0].length);
     const token = parseDateToken(match, today, following);
-    if (token) tokens.push({ ...token, index: match.index });
+    if (token) tokens.push({ ...token, index: match.index, end: match.index + match[0].length, raw: match[0] });
   }
   return tokens;
+}
+
+const BROADCAST_NOUN = /방송|라이브/;
+const LIST_CONNECTOR = /[+&/,]|및|그리고|겸/;
+const TIME_WORD = /\d{1,2}\s*시(?!간)|\d{1,2}:\d{2}/;
+
+// 휴방 낱말 앞에 붙은 날짜 토큰을 고릅니다.
+// "오늘 방송! + 휴방 공지" 처럼 "오늘" 이 오늘 방송을 꾸미는 말이면 휴방 날짜로 붙이지 않습니다.
+function attachedDayOffToken(before, today) {
+  const tokens = dateTokensIn(before, today);
+  if (!tokens.length) return null;
+  const token = tokens[tokens.length - 1];
+  if (token.label === "오늘") {
+    const between = before.slice(token.end);
+    if (BROADCAST_NOUN.test(between) && (LIST_CONNECTOR.test(between) || TIME_WORD.test(between))) {
+      const earlier = tokens
+        .slice(0, -1)
+        .reverse()
+        .find((candidate) => candidate.label !== "오늘");
+      return earlier || null;
+    }
+  }
+  return token;
 }
 
 function collectDayOffMentions(text, nowMs) {
@@ -339,30 +428,38 @@ function collectDayOffMentions(text, nowMs) {
     const start = match.index;
     const end = start + match[0].length;
     const before = afterLastBreak(value.slice(Math.max(0, start - 48), start));
-    let tokens = dateTokensIn(before, today);
-    let token = tokens.length ? tokens[tokens.length - 1] : null;
+    let token = attachedDayOffToken(before, today);
     if (!token) {
       const after = beforeFirstBreak(value.slice(end, end + 28));
-      tokens = dateTokensIn(after, today);
+      const tokens = dateTokensIn(after, today);
       token = tokens.length ? tokens[0] : null;
     }
     const suffix = /결방/.test(match[0]) ? "결방" : "휴방";
-    if (token) {
-      mentions.push({ isToday: token.isToday, label: `${token.label} ${suffix}` });
-    } else {
-      mentions.push({ isToday: true, label: `오늘 ${suffix}` });
-    }
+    mentions.push({
+      isToday: Boolean(token && token.isToday),
+      label: token ? `${token.label} ${suffix}` : null,
+      suffix,
+    });
   }
   return mentions;
 }
 
 /** 글의 휴방·결방 표현이 오늘인지, 아니면 어떤 날짜를 말하는지 읽습니다. */
 export function extractDayOffInfo(text, { now = Date.now() } = {}) {
-  const mentions = collectDayOffMentions(text, now);
+  const value = String(text || "");
+  const mentions = collectDayOffMentions(value, now);
   if (!mentions.length) return { dayOff: false, dayOffLabel: null };
   const todayMention = mentions.find((mention) => mention.isToday);
   if (todayMention) return { dayOff: true, dayOffLabel: todayMention.label };
-  return { dayOff: false, dayOffLabel: mentions[0].label };
+  // 다른 날을 가리키는 날짜가 붙은 휴방이 있으면 그 날짜를 라벨로 씁니다. (예: "4,5일 휴방", "내일 휴방")
+  const dated = mentions.find((mention) => mention.label);
+  if (dated) return { dayOff: false, dayOffLabel: dated.label };
+  // 날짜가 없는 휴방은 오늘 방송 확정 신호가 있으면 다른 날·향후 휴방으로 봅니다.
+  const generic = mentions[0];
+  if (hasTodayBroadcastSignal(value)) {
+    return { dayOff: false, dayOffLabel: `추후 ${generic.suffix}` };
+  }
+  return { dayOff: true, dayOffLabel: `오늘 ${generic.suffix}` };
 }
 
 /** 글 하나에서 시각과 휴방 여부·휴방 날짜를 함께 읽습니다. */

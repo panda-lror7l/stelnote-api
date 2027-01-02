@@ -226,6 +226,123 @@ test("여러 날에 걸친 휴방은 범위로 읽고 오늘 포함 여부로 da
   });
 });
 
+test("오늘 방송과 다른 날 휴방이 섞인 공지는 오늘 휴방으로 보지 않는다 (R-1007 린 공지)", () => {
+  const at = (date) => Date.parse(`${date}T18:24:00+09:00`);
+  const title = "오늘 방송! + 휴방 공지!";
+  const body = [
+    "오후 9시에 옵니다!",
+    "",
+    "14명을 위한 편지를 써볼게요 하하하",
+    "",
+    "그리고 이번주는 6일이 아닌 4,5일 이렇게 휴방이",
+    "",
+    "될 것 같습니다!!",
+    "",
+    "참고 부탁해요오오오옷!!!!",
+    "",
+    "구러면 좀 이따 봐요 쿠리미들~",
+  ].join("\n");
+  assert.deepEqual(extractBroadcastInfo(`${title}\n${body}`, { now: at("2027-01-02") }), {
+    broadcastTime: "21:00",
+    dayOff: false,
+    dayOffLabel: "4,5일 휴방",
+  });
+  // 제목만 읽어도 "오늘 방송" 이 있으니 오늘 휴방으로 보지 않습니다.
+  assert.deepEqual(extractBroadcastInfo(title, { now: at("2027-01-02") }), {
+    broadcastTime: null,
+    dayOff: false,
+    dayOffLabel: "추후 휴방",
+  });
+  // 실제 휴방 날(1월 4·5일)에는 그날 휴방으로 봅니다.
+  assert.deepEqual(extractDayOffInfo(`${title}\n${body}`, { now: at("2027-01-04") }), {
+    dayOff: true,
+    dayOffLabel: "4,5일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo(`${title}\n${body}`, { now: at("2027-01-05") }), {
+    dayOff: true,
+    dayOffLabel: "4,5일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo(`${title}\n${body}`, { now: at("2027-01-06") }), {
+    dayOff: false,
+    dayOffLabel: "4,5일 휴방",
+  });
+});
+
+test("오늘 방송 확정 신호와 다른 날·향후 휴방 표현을 갈라 읽는다", () => {
+  const at = (date) => Date.parse(`${date}T10:00:00+09:00`);
+  // 오늘 방송 시각·인사가 있고 휴방이 내일·다음 주·추후를 가리키면 오늘 휴방이 아닙니다.
+  assert.deepEqual(extractBroadcastInfo("오늘 방송! + 내일 휴방", { now: at("2027-01-02") }), {
+    broadcastTime: null,
+    dayOff: false,
+    dayOffLabel: "내일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("오늘 방송! 다음 주는 휴방이에요", { now: at("2027-01-02") }), {
+    dayOff: false,
+    dayOffLabel: "다음 주 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("오늘 9시에 옵니다! 이번주는 휴방이에요", { now: at("2027-01-02") }), {
+    dayOff: false,
+    dayOffLabel: "추후 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("휴방은 추후 공지됩니다. 오늘 8시에 옵니다!", { now: at("2027-01-02") }), {
+    dayOff: false,
+    dayOffLabel: "추후 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("오늘 9시에 옵니다! 모레는 휴방이에요", { now: at("2027-01-02") }), {
+    dayOff: false,
+    dayOffLabel: "모레 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("오늘 방송! + 금요일 휴방", { now: at("2027-01-02") }), {
+    dayOff: false,
+    dayOffLabel: "금요일 휴방",
+  });
+  assert.deepEqual(extractBroadcastInfo("오늘 방송! + 1월 18~20일 휴방", { now: at("2027-01-02") }), {
+    broadcastTime: null,
+    dayOff: false,
+    dayOffLabel: "1월 18~20일 휴방",
+  });
+  assert.deepEqual(extractDayOffInfo("오늘 9시에 방송합니다! 휴방 공지", { now: at("2027-01-02") }), {
+    dayOff: false,
+    dayOffLabel: "추후 휴방",
+  });
+  // 다른 날 시각만 있어도 오늘 방송 신호로 세지 않습니다.
+  assert.deepEqual(extractDayOffInfo("내일 8시에 옵니다 휴방 공지", { now: at("2027-01-02") }), {
+    dayOff: false,
+    dayOffLabel: "내일 휴방",
+  });
+});
+
+test("진짜 오늘 휴방 공지는 오늘 방송 시각이 있어도 오늘 휴방으로 남긴다", () => {
+  const at = (date) => Date.parse(`${date}T10:00:00+09:00`);
+  assert.deepEqual(extractBroadcastInfo("오늘 방송은 휴방입니다", { now: at("2027-01-02") }), {
+    broadcastTime: null,
+    dayOff: true,
+    dayOffLabel: "오늘 휴방",
+  });
+  assert.deepEqual(extractBroadcastInfo("오늘은 휴방! 오후 9시에 옵니다", { now: at("2027-01-02") }), {
+    broadcastTime: "21:00",
+    dayOff: true,
+    dayOffLabel: "오늘 휴방",
+  });
+  assert.deepEqual(extractBroadcastInfo("오늘은 휴방이고 내일은 8시 방송", { now: at("2027-01-02") }), {
+    broadcastTime: "20:00",
+    dayOff: true,
+    dayOffLabel: "오늘 휴방",
+  });
+  // 제목의 "휴방 공지"만 있고 본문이 오늘 못 온다는 이야기면 그대로 오늘 휴방입니다.
+  const rinDec27 = [
+    "휴방 공지! ㅠㅠ",
+    "오늘 생각보다 일이 많아서",
+    "예정보다 더 늦게 집에 도착할 것 같아서 아숩게도 오늘 못 오게될 것 같슙니다 미안합니다!!!",
+    "열시미 일하구 내일 찾아올게요...",
+    "우우 내일 봐요 우리",
+  ].join("\n");
+  assert.deepEqual(extractDayOffInfo(rinDec27, { now: at("2026-12-27") }), {
+    dayOff: true,
+    dayOffLabel: "오늘 휴방",
+  });
+});
+
 test("요일·주말 휴방은 그 날에만 dayOff 를 true 로 두고 결방 문구도 읽는다", () => {
   const at = (date) => Date.parse(`${date}T10:00:00+09:00`);
   assert.deepEqual(extractDayOffInfo("이번 주 금요일 휴방", { now: NOW }), {

@@ -204,7 +204,7 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
     <div class="endpoint">
       <h3>카페 공지</h3>
       <div class="path"><span class="method">GET</span><code>/api/notices</code></div>
-      <p class="desc">기본으로는 15명 멤버의 카페 게시판에서 최근 글을 모아 최신 순으로 돌려줍니다. <code>scope=official</code> 이면 스텔라이브 공식 공지사항 게시판(menuId <code>130</code>)만, <code>scope=all</code> 이면 둘을 함께 돌려줍니다. 한 번에 최대 50건입니다. 공개 글은 본문 앞부분을 <code>preview</code>에 함께 담고, 회원 전용 글은 <code>null</code>로 둘니다. 제목·본문·오늘 일정에서 읽은 방송 예정 시각은 <code>broadcastTime</code>(24시간제 <code>HH:MM</code>, 없으면 <code>null</code>)에, 오늘 휴방·결방 여부는 <code>dayOff</code>에, 휴방 날짜 문구는 <code>dayOffLabel</code>(예: <code>18~20일 휴방</code>, <code>내일 휴방</code>, 없으면 <code>null</code>)에 담습니다. 날짜가 붙은 휴방이 오늘이 아니면 <code>dayOff</code>는 <code>false</code>이고 <code>dayOffLabel</code>에 그 날짜가 남습니다.</p>
+      <p class="desc">기본으로는 15명 멤버의 카페 게시판에서 최근 글을 모아 최신 순으로 돌려줍니다. <code>scope=official</code> 이면 스텔라이브 공식 공지사항 게시판(menuId <code>130</code>)만, <code>scope=all</code> 이면 둘을 함께 돌려줍니다. 한 번에 최대 50건입니다. 공개 글은 본문 앞부분을 <code>preview</code>에 함께 담고, 회원 전용 글은 <code>null</code>로 둘니다. 제목·본문·오늘 일정에서 읽은 방송 예정 시각은 <code>broadcastTime</code>(24시간제 <code>HH:MM</code>, 없으면 <code>null</code>)에, 오늘 휴방·결방 여부는 <code>dayOff</code>에, 휴방 날짜 문구는 <code>dayOffLabel</code>(예: <code>18~20일 휴방</code>, <code>내일 휴방</code>, 없으면 <code>null</code>)에 담습니다. 날짜가 붙은 휴방이 오늘이 아니면 <code>dayOff</code>는 <code>false</code>이고 <code>dayOffLabel</code>에 그 날짜가 남습니다. 제목·본문에 <code>오늘 방송</code>·<code>오후 9시에 옵니다</code> 같은 오늘 방송 확정 신호가 있고 휴방이 다른 날·향후(<code>4,5일</code>, <code>내일</code>, <code>다음 주</code>, <code>추후</code> 등)를 가리키면 <code>dayOff</code>는 <code>false</code>, <code>dayOffLabel</code>은 <code>4,5일 휴방</code>·<code>추후 휴방</code>처럼 담고 제목 태그는 <code>예정 휴방</code>이 됩니다.</p>
       <table>
         <tr><th>파라미터</th><th>설명</th></tr>
         <tr><td><code>scope</code></td><td><code>members</code>(기본, 멤버 게시판만) · <code>official</code>(스텔라이브 공지사항 게시판만) · <code>all</code>(둘 다)</td></tr>
@@ -245,11 +245,13 @@ curl -s https://stelnote-api.stelnote.workers.dev/api/live/chat-stats</pre>
     <div class="endpoint">
       <h3>중요 공지</h3>
       <div class="path"><span class="method">GET</span><code>/api/notices/important</code><span class="alias">= /api/notices?type=important</span></div>
-      <p class="desc">제목에서 휴방·결방·시간 변경·지각·조기종료·합방·공지·일정·뱅온 표현을 찾아 태그를 붙이고, 그중 중요한 글만 남깁니다. <code>?type=urgent</code>는 일정이 흔들리는 글(휴방·결방·시간변경·지각·조기종료)만 남깁니다. <code>scope</code> 도 같이 쓸 수 있습니다.</p>
+      <p class="desc">제목에서 휴방·결방·시간 변경·지각·조기종료·합방·공지·일정·뱅온 표현을 찾아 태그를 붙이고, 그중 중요한 글만 남깁니다. <code>?type=urgent</code>는 일정이 흔들리는 글(휴방·결방·예정 휴방·예정 결방·시간변경·지각·조기종료)만 남깁니다. <code>scope</code> 도 같이 쓸 수 있습니다.</p>
       <table>
         <tr><th>태그</th><th>읽는 표현</th></tr>
         <tr><td><code>휴방</code></td><td>휴방, 휴뱅, 류방, 쉬는 날</td></tr>
         <tr><td><code>결방</code></td><td>결방</td></tr>
+        <tr><td><code>예정 휴방</code></td><td>오늘 방송과 다른 날·향후 휴방이 섞인 제목</td></tr>
+        <tr><td><code>예정 결방</code></td><td>오늘 방송과 다른 날·향후 결방이 섞인 제목</td></tr>
         <tr><td><code>시간변경</code></td><td>시간 변경, 시간병경, 늦방, 당겨서</td></tr>
         <tr><td><code>지각</code></td><td>지각</td></tr>
         <tr><td><code>조기종료</code></td><td>조기 종료, 일찍 종료</td></tr>

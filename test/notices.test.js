@@ -29,7 +29,35 @@ test("제목에서 표준 태그를 찾는다", () => {
 
 test("일정이 흔들리는 글만 긴급으로 본다", () => {
   assert.equal(isUrgent({ tags: ["휴방"] }), true);
+  assert.equal(isUrgent({ tags: ["예정 휴방"] }), true);
   assert.equal(isUrgent({ tags: ["공지"] }), false);
+});
+
+test("오늘 방송과 다른 날 휴방이 섞인 제목은 예정 휴방 배지로 분류한다 (R-1007)", () => {
+  assert.deepEqual(tagsFor("오늘 방송! + 휴방 공지!"), ["예정 휴방", "공지"]);
+  assert.deepEqual(tagsFor("오늘 방송! + 내일 휴방"), ["예정 휴방"]);
+  assert.deepEqual(tagsFor("오늘은 휴방입니다"), ["휴방"]);
+  assert.deepEqual(tagsFor("휴방 공지! ㅠㅠ"), ["휴방", "공지"]);
+});
+
+test("오늘 방송과 휴방이 섞인 제목은 dayOff 를 false 로 두고 예정 휴방 라벨을 남긴다", async () => {
+  const member = findMember("rin");
+  const now = Date.parse("2027-01-02T18:24:00+09:00");
+  const fetchImpl = async () =>
+    stubResponse(
+      cafePayload([
+        article({
+          articleId: 2301,
+          subject: "오늘 방송! + 휴방 공지!",
+          writeDateTimestamp: Date.parse("2027-01-02T17:18:00+09:00"),
+        }),
+      ])
+    );
+  const notices = await fetchMemberNotices(member, { fetchImpl, now });
+  assert.deepEqual(notices[0].tags, ["예정 휴방", "공지"]);
+  assert.equal(notices[0].dayOff, false);
+  assert.equal(notices[0].dayOffLabel, "추후 휴방");
+  assert.equal(isUrgent(notices[0]), true);
 });
 
 test("쿼리 기본값과 검증", () => {

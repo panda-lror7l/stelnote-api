@@ -1,7 +1,7 @@
 // 네이버 카페 멤버 게시판에서 최근 글을 모아 공지 형태로 정리합니다.
 import { MEMBERS, findMember } from "../data/members.js";
 import { USER_AGENT, cachedJson, fetchJson } from "./http.js";
-import { extractBroadcastInfo } from "./broadcastTime.js";
+import { extractBroadcastInfo, hasTodayBroadcastSignal } from "./broadcastTime.js";
 
 export const CAFE = {
   clubId: "29424353",
@@ -43,7 +43,7 @@ const TAG_RULES = [
   { tag: "공지", words: ["공지", "알림", "안내"] },
 ];
 
-export const URGENT_TAGS = ["휴방", "결방", "시간변경", "지각", "조기종료"];
+export const URGENT_TAGS = ["휴방", "결방", "예정 휴방", "예정 결방", "시간변경", "지각", "조기종료"];
 
 const ENTITIES = {
   "&quot;": '"',
@@ -62,11 +62,20 @@ export function decodeEntities(text) {
     .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
 }
 
-export function tagsFor(title) {
+export function tagsFor(title, { now = Date.now(), info = null } = {}) {
   const text = String(title || "").toLowerCase();
   const tags = [];
   for (const rule of TAG_RULES) {
     if (rule.words.some((word) => text.includes(word.toLowerCase()))) tags.push(rule.tag);
+  }
+  // "오늘 방송! + 휴방 공지" 처럼 오늘 방송과 다른 날 휴방이 섞인 제목은
+  // 오늘 휴방 배지(휴방) 대신 예정 휴방 배지로 붙입니다.
+  const hasDayOffTag = tags.includes("휴방") || tags.includes("결방");
+  if (hasDayOffTag) {
+    const dayInfo = info || extractBroadcastInfo(title, { now });
+    if (dayInfo.dayOff === false && hasTodayBroadcastSignal(title)) {
+      return tags.map((tag) => (tag === "휴방" ? "예정 휴방" : tag === "결방" ? "예정 결방" : tag));
+    }
   }
   return tags;
 }
@@ -100,8 +109,8 @@ export function htmlToPreview(html, max = PREVIEW.length) {
 }
 
 function previewCacheKey(articleId) {
-  // 미리보기 3,500자·줄바꿈 유지 패치 전에 캐시된 180자 응답을 피하려고 키를 올렸습니다.
-  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview-v5`);
+  // 미리보기 3,500자·줄바꿈 유지와 휴방·방송 분류 패치 전에 캐시된 응답을 피하려고 키를 올렸습니다.
+  return new Request(`https://stelnote-api.invalid/cache/article/${articleId}/preview-v6`);
 }
 
 function cacheStore() {
@@ -174,7 +183,9 @@ export async function fetchArticlePreview(
       const article = data?.result?.article;
       if (article && article.isReadable !== false) {
         // 시각·휴방은 미리보기에서 잘리기 전 본문 전체에서 찾습니다.
-        const full = htmlToText(article.contentHtml);
+        // 제목도 함께 넣어 "오늘 방송! + 휴방 공지" 같은 제목과 본문의 휴방을 함께 읽습니다.
+        const titleText = decodeEntities(article.subject || "").replace(/\s+/g, " ").trim();
+        const full = [titleText, htmlToText(article.contentHtml)].filter(Boolean).join("\n");
         const info = extractBroadcastInfo(full, { now });
         result = {
           preview: htmlToPreview(article.contentHtml) || null,
@@ -264,13 +275,16 @@ export async function attachPreviews(notices, { fetchImpl = fetch, max = PREVIEW
     if (result.preview == null && result.locked) next.previewLocked = true;
     // 제목에 시각이 없으면 본문 전체에서 찾은 시각을 씁니다.
     if (!next.broadcastTime && result.broadcastTime) next.broadcastTime = result.broadcastTime;
-    // 오늘 휴방인 쪽을 우선하고, 아니면 제목·본문에서 찾은 휴방 날짜를 남깁니다.
-    if (!next.dayOff && result.dayOff) {
-      next.dayOff = true;
-      next.dayOffLabel = result.dayOffLabel || next.dayOffLabel || null;
+    // 제목만 읽은 값보다 제목·본문을 합쳐 다시 읽은 값이 정확합니다. (예: 제목의 "휴방 공지"가 본문의 "4,5일 휴방"으로)
+    // 다만 회원 전용 글이거나 읽지 못한 응답은 읽은 내용이 없으니 제목에서 읽은 값을 그대로 둡니다.
+    const read =
+      result.preview != null || result.broadcastTime != null || result.dayOff === true || result.dayOffLabel != null;
+    if (read) {
+      next.dayOff = result.dayOff;
+      next.dayOffLabel = result.dayOffLabel || (result.dayOff ? next.dayOffLabel || null : null);
     } else {
       next.dayOff = Boolean(next.dayOff);
-      next.dayOffLabel = next.dayOffLabel || result.dayOffLabel || null;
+      next.dayOffLabel = next.dayOffLabel || null;
     }
     return next;
   });
@@ -283,8 +297,8 @@ export function isUrgent(notice) {
 function toNotice(article, member, { now = Date.now() } = {}) {
   const ms = Number(article.writeDateTimestamp) || null;
   const title = decodeEntities(article.subject || "").replace(/\s+/g, " ").trim();
-  const tags = tagsFor(title);
   const info = extractBroadcastInfo(title, { now });
+  const tags = tagsFor(title, { now, info });
   return {
     id: String(article.articleId),
     memberId: member.id,

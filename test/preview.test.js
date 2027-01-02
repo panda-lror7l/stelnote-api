@@ -134,6 +134,40 @@ test("아오쿠모 린 오늘 공지 본문은 19:00 방송과 18~20일 휴방�
   assert.equal(merged[0].dayOffLabel, "18~20일 휴방");
 });
 
+test("아오쿠모 린 공지 — 오늘 방송과 다른 날 휴방이 섞이면 오늘 휴방이 아니라 방송으로 읽는다 (R-1007)", async () => {
+  const now = Date.parse("2027-01-02T18:24:00+09:00");
+  const title = "오늘 방송! + 휴방 공지!";
+  const html = [
+    "<p>오후 9시에 옵니다!</p>",
+    "<p>14명을 위한 편지를 써볼게요 하하하</p>",
+    "<p>그리고 이번주는 6일이 아닌 4,5일 이렇게 휴방이</p>",
+    "<p>될 것 같습니다!!</p>",
+    "<p>참고 부탁해요오오오옷!!!!</p>",
+    "<p>구러면 좀 이따 봐요 쿠리미들~</p>",
+  ].join("");
+  const fetchImpl = async () => stubResponse(articlePayload({ subject: title, contentHtml: html }));
+  const result = await fetchArticlePreview("1188817", { fetchImpl, now });
+  assert.equal(result.broadcastTime, "21:00");
+  assert.equal(result.dayOff, false);
+  assert.equal(result.dayOffLabel, "4,5일 휴방");
+
+  const notices = [
+    {
+      id: "1188817",
+      title,
+      broadcastTime: null,
+      dayOff: false,
+      dayOffLabel: "추후 휴방",
+      tags: ["예정 휴방", "공지"],
+    },
+  ];
+  const merged = await attachPreviews(notices, { fetchImpl, now });
+  assert.equal(merged[0].broadcastTime, "21:00");
+  assert.equal(merged[0].dayOff, false);
+  assert.equal(merged[0].dayOffLabel, "4,5일 휴방");
+  assert.deepEqual(merged[0].tags, ["예정 휴방", "공지"]);
+});
+
 test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 않는다", async () => {
   const store = new Map();
   const previous = globalThis.caches;
@@ -169,7 +203,7 @@ test("읽은 미리보기는 캐시에 담고 다음에는 원본을 부르지 �
       dayOffLabel: null,
     });
     assert.equal(calls, 1);
-    assert.deepEqual([...store.keys()], ["https://stelnote-api.invalid/cache/article/777/preview-v5"]);
+    assert.deepEqual([...store.keys()], ["https://stelnote-api.invalid/cache/article/777/preview-v6"]);
 
     // 실패는 캐시하지 않아 다음 요청에서 다시 시도합니다.
     const failing = async () => {

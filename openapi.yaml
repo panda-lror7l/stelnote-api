@@ -290,7 +290,7 @@ components:
     NoticeType:
       name: type
       in: query
-      description: important는 isImportant=true, urgent는 휴방·결방·시간변경·지각·조기종료 중 하나 이상을 포함한 글입니다.
+      description: important는 isImportant=true, urgent는 휴방·결방·예정 휴방·예정 결방·시간변경·지각·조기종료 중 하나 이상을 포함한 글입니다.
       schema: {type: string, enum: [important, urgent]}
     SongType:
       name: type
@@ -809,7 +809,7 @@ components:
     NoticeTags:
       type: array
       uniqueItems: true
-      items: {type: string, enum: [휴방, 결방, 시간변경, 지각, 조기종료, 합방, 뱅온, 일정, 공지]}
+      items: {type: string, enum: [휴방, 결방, 예정 휴방, 예정 결방, 시간변경, 지각, 조기종료, 합방, 뱅온, 일정, 공지]}
     Notice:
       type: object
       required: [id, memberId, memberName, source, menuId, title, url, menuName, timestamp, timestampMs, isImportant, tags, broadcastTime, dayOff, dayOffLabel]
@@ -827,8 +827,8 @@ components:
         isImportant: {type: boolean, description: 태그가 하나 이상이면 true}
         tags: {$ref: '#/components/schemas/NoticeTags'}
         broadcastTime: {type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 한국 시각 HH:MM}
-        dayOff: {type: boolean}
-        dayOffLabel: {$ref: '#/components/schemas/MaybeText'}
+        dayOff: {type: boolean, description: 오늘 휴방·결방이면 true. 오늘 방송과 다른 날 휴방이 섞인 공지는 false}
+        dayOffLabel: {$ref: '#/components/schemas/MaybeText', description: '휴방 날짜 문구 (예: 오늘 휴방, 4,5일 휴방, 내일 휴방, 추후 휴방)'}
         preview: {type: [string, 'null'], maxLength: 3500, description: 미리보기를 조회하지 않은 글에서는 생략 가능}
         previewLocked: {type: boolean, description: 회원 전용으로 확인된 경우 true. 생략은 잠금 여부 미표시}
         scheduleHint: {$ref: '#/components/schemas/MaybeText', description: 한국 시각 오늘 작성된 글에 미리보기가 없을 때 제공 가능한 일정 안내}

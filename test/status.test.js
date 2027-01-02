@@ -90,6 +90,14 @@ test("휴방이 아닌 지각·시간변경 공지는 OFF_AIR_NOTICE 로 남긴�
   assert.equal(row.notice.title, "오늘 30분 지각합니다");
 });
 
+test("오늘 방송과 다른 날 휴방이 섞인 공지는 휴방(DAY_OFF)이 아니라 일정 공지로 본다 (R-1007)", () => {
+  const mixed = notice({ id: "7", title: "오늘 방송! + 휴방 공지!", tags: ["예정 휴방", "공지"] });
+  const row = deriveStatus(tabi, { status: "CLOSE" }, [mixed], NOW);
+  assert.equal(row.status, "OFF_AIR_NOTICE");
+  assert.equal(row.noticeTag, null);
+  assert.equal(row.notice.title, "오늘 방송! + 휴방 공지!");
+});
+
 test("어제 공지나 중요하지 않은 공지는 상태를 바꾸지 않는다", () => {
   const yesterday = notice({ timestampMs: Date.parse("2026-12-12T23:00:00+09:00") });
   assert.equal(deriveStatus(tabi, { status: "CLOSE" }, [yesterday], NOW).status, "STANDBY");
